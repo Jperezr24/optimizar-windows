@@ -1,0 +1,52 @@
+OPTIMIZAR WINDOWS - limpieza segura para Windows 11
+====================================================
+
+FORMA 1: DESDE INTERNET (como WinUtil)
+Clic derecho en Inicio > Terminal (o PowerShell) y pega:
+
+    irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1 | iex
+
+(Pide administrador solo.)
+
+FORMA 2: SIN INTERNET
+Copia Optimizar-Windows.bat y Optimizar-Windows.ps1 a la misma carpeta
+y haz doble clic en el .bat. Acepta el aviso de administrador.
+
+Si sale "Windows protegio su PC": "Mas informacion" > "Ejecutar de todas formas".
+
+COMO SE USA
+Se abre una ventana con casillas. Las recomendadas ya vienen marcadas.
+Pasa el raton por encima de cada opcion para ver que hace.
+ - "Recomendado"      vuelve a marcar las recomendadas
+ - "Desmarcar todo"   desmarca todo
+ - "Revisar hardware" comprueba RAM (XMP), Hz del monitor, Resizable BAR...
+ - "Aplicar"          aplica lo marcado y al final ofrece reiniciar
+
+QUE PUEDE HACER
+ Seguridad   : punto de restauracion antes de tocar nada
+ Limpieza    : apps de relleno (Noticias, Tiempo, Solitario, Clipchamp, Teams,
+               nuevo Outlook, To Do, Candy Crush, TikTok...), Copilot (opcional),
+               archivos temporales
+ Privacidad  : publicidad y sugerencias, telemetria, Widgets, Bing en Inicio
+ Rendimiento : Edge dormido (sin desinstalar), Game DVR, Modo de juego,
+               Alto rendimiento (solo sobremesa), transparencias (opcional)
+ Comodidad   : ver extensiones de archivo, "Finalizar tarea" en la barra
+
+QUE NO HACE (a proposito)
+ - No desinstala Edge (puede romper partes de Windows)
+ - No toca Windows Update, Defender ni el firewall
+ - No borra datos personales
+
+COMO DESHACERLO
+Tecla Windows > "Recuperacion" > "Abrir Restaurar sistema"
+> "Antes de Optimizar-Windows". Las apps se reinstalan desde Microsoft Store.
+
+CHECKLIST MANUAL (lo que mas rendimiento da y el script no puede hacer)
+ [ ] BIOS: activar XMP (Intel) o EXPO (AMD)
+ [ ] Monitor a su maxima frecuencia (Configuracion > Pantalla > Pantalla avanzada)
+ [ ] Cable del monitor enchufado a la GRAFICA, no a la placa base
+ [ ] Driver de la grafica actualizado (app de NVIDIA / AMD Adrenalin)
+ [ ] G-SYNC / FreeSync activado (monitor + panel de la grafica)
+ [ ] Quitar del arranque lo que no haga falta (Administrador de tareas)
+
+Registro de cada ejecucion: Documentos\Optimizar-Windows-log-FECHA.txt
