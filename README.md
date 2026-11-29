@@ -1,6 +1,6 @@
-# Optimizar Windows
+# PKTools
 
-Limpieza y optimización **segura** de Windows 11 con una ventana de casillas: marcas lo que quieres y pulsas **Aplicar**.
+**Windows, sin ponzoña.** Limpieza y optimización segura de Windows 11 con una interfaz moderna en morado y negro.
 
 ## Uso
 
@@ -10,19 +10,22 @@ Abre **PowerShell** o **Terminal** (clic derecho en Inicio) y pega:
 irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1 | iex
 ```
 
-Pide permisos de administrador solo. Las opciones recomendadas vienen marcadas y, al pasar el ratón por encima de cada una, se explica qué hace.
+Pide permisos de administrador solo.
 
-## Qué hace
+## Secciones
 
-| Grupo | Opciones |
+| Sección | Qué hace |
 |---|---|
-| **Seguridad** | Crea un punto de restauración antes de tocar nada |
-| **Limpieza** | Quita apps de relleno (Noticias, Tiempo, Solitario, Clipchamp, Teams, nuevo Outlook, To Do, Candy Crush, TikTok…), Copilot (opcional) y archivos temporales |
-| **Privacidad y anuncios** | Quita publicidad y sugerencias, reduce telemetría, desactiva Widgets y Bing en el buscador de Inicio |
-| **Rendimiento y juegos** | Edge dormido (sin desinstalarlo), Game DVR desactivado, Modo de juego, plan Alto rendimiento (solo sobremesa), transparencias (opcional) |
-| **Comodidad** | Ver extensiones de archivo, "Finalizar tarea" con clic derecho en la barra |
+| **Inicio** | Perfiles con un clic (**Gaming**, **Privacidad**, **Limpieza**, **Completo**) y estado rápido del PC |
+| **Optimizar** | Ajustes en tarjetas con explicación: punto de restauración, apps de relleno, publicidad, telemetría, Widgets, Edge dormido, Game DVR, Alto rendimiento*, hibernación*, temporales… y una sección de **avanzados** (Copilot, ubicación, apps en segundo plano, almacenamiento reservado). Botones **Aplicar** y **Deshacer marcados** |
+| **Preferencias** | Interruptores que muestran cómo está tu Windows y se aplican al instante: tema oscuro, transparencias, extensiones, archivos ocultos, modo de juego, Bing en Inicio, barra centrada, aceleración del ratón, Bloq Num, icono de Spotlight, programación de GPU acelerada (HAGS)… |
+| **Arranque** | Todos los programas que se abren con Windows, cada uno con su interruptor y un consejo (qué conviene dejar y qué no) |
+| **Herramientas** | Reparar el buscador (aviso de indexación), crear o volver a un punto de restauración, copia y restauración de los ajustes de NVIDIA, reiniciar el Explorador, reparar Windows (SFC + DISM), liberador de espacio |
+| **Programas** | Instala Chrome, Firefox, Steam, Discord, 7-Zip, VLC, OBS, VS Code, Git, Python… con **winget** (oficial de Microsoft) y actualiza todo de una vez |
+| **Mi equipo** | Diagnóstico: RAM (avisa si falta **XMP/EXPO**), Hz del monitor, **Resizable BAR**, disco, energía, puntos de restauración y programas de arranque |
+| **Actividad** | Registro de todo lo que se ha hecho |
 
-El botón **Revisar hardware** comprueba la velocidad de la RAM (XMP/EXPO), los Hz del monitor y Resizable BAR, y avisa si algo no está bien configurado.
+\* En portátiles se saltan automáticamente.
 
 ## Qué NO hace (a propósito)
 
@@ -32,17 +35,19 @@ El botón **Revisar hardware** comprueba la velocidad de la RAM (XMP/EXPO), los 
 
 ## Cómo deshacerlo
 
-Tecla Windows → **Recuperación** → **Abrir Restaurar sistema** → elige **"Antes de Optimizar-Windows"**.
+- Marca los ajustes y pulsa **Deshacer marcados**, o
+- Tecla Windows → **Recuperación** → **Abrir Restaurar sistema** → **"Antes de PKTools"**
+
 Las apps quitadas se pueden reinstalar desde Microsoft Store.
 
 ## Sin internet
 
-Descarga `Optimizar-Windows.ps1`, ponlo en una carpeta y ejecútalo con PowerShell como administrador:
+Descarga `Optimizar-Windows.ps1` y ejecútalo:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Optimizar-Windows.ps1
 ```
 
-Cada ejecución guarda un registro en `Documentos\Optimizar-Windows-log-FECHA.txt`.
+Cada ejecución guarda un registro en `Documentos\PKTools-log-FECHA.txt`.
 
 > Úsalo bajo tu responsabilidad. Crea siempre el punto de restauración.
