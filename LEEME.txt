@@ -1,52 +1,38 @@
-OPTIMIZAR WINDOWS - limpieza segura para Windows 11
-====================================================
+PKTools - Windows, sin ponzona
+==============================
 
-FORMA 1: DESDE INTERNET (como WinUtil)
+DESDE INTERNET
 Clic derecho en Inicio > Terminal (o PowerShell) y pega:
 
     irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1 | iex
 
-(Pide administrador solo.)
-
-FORMA 2: SIN INTERNET
+SIN INTERNET
 Copia Optimizar-Windows.bat y Optimizar-Windows.ps1 a la misma carpeta
 y haz doble clic en el .bat. Acepta el aviso de administrador.
-
 Si sale "Windows protegio su PC": "Mas informacion" > "Ejecutar de todas formas".
 
-COMO SE USA
-Se abre una ventana con casillas. Las recomendadas ya vienen marcadas.
-Pasa el raton por encima de cada opcion para ver que hace.
- - "Recomendado"      vuelve a marcar las recomendadas
- - "Desmarcar todo"   desmarca todo
- - "Revisar hardware" comprueba RAM (XMP), Hz del monitor, Resizable BAR...
- - "Aplicar"          aplica lo marcado y al final ofrece reiniciar
+SECCIONES
+ Inicio       Perfiles (Gaming, Privacidad, Limpieza, Completo) y estado del PC
+ Optimizar    Ajustes en tarjetas. Aplicar / Deshacer marcados
+ Preferencias Interruptores que se aplican al instante
+ Programas    Instalar y actualizar programas con winget
+ Mi equipo    Diagnostico (RAM/XMP, Hz, Resizable BAR, arranque...)
+ Actividad    Registro de todo lo que se ha hecho
 
-QUE PUEDE HACER
- Seguridad   : punto de restauracion antes de tocar nada
- Limpieza    : apps de relleno (Noticias, Tiempo, Solitario, Clipchamp, Teams,
-               nuevo Outlook, To Do, Candy Crush, TikTok...), Copilot (opcional),
-               archivos temporales
- Privacidad  : publicidad y sugerencias, telemetria, Widgets, Bing en Inicio
- Rendimiento : Edge dormido (sin desinstalar), Game DVR, Modo de juego,
-               Alto rendimiento (solo sobremesa), transparencias (opcional)
- Comodidad   : ver extensiones de archivo, "Finalizar tarea" en la barra
-
-QUE NO HACE (a proposito)
- - No desinstala Edge (puede romper partes de Windows)
+QUE NO HACE
+ - No desinstala Edge
  - No toca Windows Update, Defender ni el firewall
  - No borra datos personales
 
 COMO DESHACERLO
-Tecla Windows > "Recuperacion" > "Abrir Restaurar sistema"
-> "Antes de Optimizar-Windows". Las apps se reinstalan desde Microsoft Store.
+ - "Deshacer marcados" en Optimizar, o
+ - Windows > "Recuperacion" > "Abrir Restaurar sistema" > "Antes de PKTools"
 
-CHECKLIST MANUAL (lo que mas rendimiento da y el script no puede hacer)
+CHECKLIST MANUAL (lo que mas rendimiento da y el programa no puede hacer)
  [ ] BIOS: activar XMP (Intel) o EXPO (AMD)
- [ ] Monitor a su maxima frecuencia (Configuracion > Pantalla > Pantalla avanzada)
- [ ] Cable del monitor enchufado a la GRAFICA, no a la placa base
- [ ] Driver de la grafica actualizado (app de NVIDIA / AMD Adrenalin)
+ [ ] Monitor a su maxima frecuencia
+ [ ] Cable del monitor en la GRAFICA, no en la placa base
+ [ ] Driver de la grafica actualizado
  [ ] G-SYNC / FreeSync activado (monitor + panel de la grafica)
- [ ] Quitar del arranque lo que no haga falta (Administrador de tareas)
 
-Registro de cada ejecucion: Documentos\Optimizar-Windows-log-FECHA.txt
+Registro: Documentos\PKTools-log-FECHA.txt
