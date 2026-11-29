@@ -1,9 +1,10 @@
 # ============================================================
-#  Optimizar Windows - limpieza segura con ventana de casillas
+#  PKTools - limpieza y optimizacion segura de Windows 11
 #
 #  Uso desde internet (PowerShell):
-#      irm <URL-del-script> | iex
-#  Uso local: doble clic en Optimizar-Windows.bat
+#      irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1 | iex
+#  Uso local:
+#      powershell -ExecutionPolicy Bypass -File .\Optimizar-Windows.ps1
 #
 #  - Pide administrador solo
 #  - Crea punto de restauracion antes de tocar nada
@@ -12,8 +13,9 @@
 
 & {
 
-# >>> Cambia esta direccion por la de tu archivo en GitHub (boton "Raw") <<<
-$ScriptUrl = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
+$AppName    = 'PKTools'
+$AppVersion = '2.1'
+$ScriptUrl  = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
 
 # ---------- Administrador + Windows PowerShell 5.1 ----------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -23,7 +25,7 @@ if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
     } else {
         $relaunch = "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
     }
-    Write-Host "Abriendo Optimizar Windows como administrador..." -ForegroundColor Cyan
+    Write-Host "Abriendo $AppName como administrador..." -ForegroundColor Magenta
     try { Start-Process powershell.exe -Verb RunAs -ArgumentList $relaunch -ErrorAction Stop }
     catch { Write-Host "Se necesitan permisos de administrador para continuar." -ForegroundColor Red }
     return
@@ -31,16 +33,24 @@ if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$sync = @{ RestoreOk = $true }
-$logFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("Optimizar-Windows-log-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$sync = @{ RestoreOk = $true; Search = New-Object System.Collections.ArrayList }
+$logFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("PKTools-log-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$BC = New-Object System.Windows.Media.BrushConverter
+function Get-Brush($hex) { $BC.ConvertFromString($hex) }
 
-# ---------- Utilidades ----------
+# Colores
+$Pal = @{ Ok = '#34D399'; Warn = '#F59E0B'; Info = '#A78BFA' }
+
+# ============================================================
+#  Utilidades
+# ============================================================
 function Update-UI {
     $sync.Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
 }
 function Write-Log([string]$msg) {
     $sync.Log.AppendText("$msg`r`n")
     $sync.Log.ScrollToEnd()
+    if ($msg.Trim()) { $sync.Status.Text = $msg.Trim() }
     try { Add-Content -Path $logFile -Value $msg -ErrorAction Stop } catch {}
     Update-UI
 }
@@ -52,6 +62,9 @@ function Set-Reg($path, $name, $value, $type = 'DWord') {
         Write-Log "   [!!] No se pudo cambiar $name : $($_.Exception.Message)"
     }
 }
+function Remove-Reg($path, $name) { Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue }
+function Get-Reg($path, $name) { try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null } }
+function Test-Laptop { [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) }
 function Remove-Apps([string[]]$names) {
     foreach ($n in $names) {
         Get-AppxPackage -AllUsers -Name $n -ErrorAction SilentlyContinue | ForEach-Object {
@@ -68,30 +81,46 @@ function Remove-Apps([string[]]$names) {
     }
 }
 
-# ---------- Lista de ajustes ----------
-# Label/Tip admiten entidades XML para acentos (&#225; = a con tilde, &#243; = o con tilde...)
+$CDM = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+$ADV = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$AdsKeys = 'SubscribedContent-338388Enabled','SubscribedContent-338389Enabled','SubscribedContent-338393Enabled',
+           'SubscribedContent-353694Enabled','SubscribedContent-353696Enabled','SubscribedContent-310093Enabled',
+           'SubscribedContent-338387Enabled','SystemPaneSuggestionsEnabled','SoftLandingEnabled',
+           'SilentInstalledAppsEnabled','PreInstalledAppsEnabled','OemPreInstalledAppsEnabled','RotatingLockScreenOverlayEnabled'
+
+# Iconos (Segoe Fluent Icons / Segoe MDL2 Assets)
+$I = @{ Home='E80F'; Tune='E9E9'; Toggle='E713'; Apps='E896'; Pc='E770'; Log='E81C'
+        Restore='E777'; Trash='E74D'; Lock='E72E'; Bolt='E945'; Game='E7FC'; Power='E7E8'
+        Globe='E774'; Eye='E890'; Color='E790'; Mouse='E962'; Keyboard='E765'; Clock='E823'
+        Search='E721'; Disk='EDA2'; Warn='E7BA'; Window='E737'; Star='E734'; Cpu='E950'; Ram='EEA1'; Monitor='E7F4'
+        Rocket='E768'; Repair='E90F'; Photo='EB9F'; Save='E74E'; Undo='E7A7'; Shield='EA18'; Refresh='E72C' }
+
+# ============================================================
+#  AJUSTES  (Rec = perfil Completo; los perfiles se definen abajo)
+# ============================================================
 $Tweaks = @(
-    [pscustomobject]@{ Id='RestorePoint'; Group='Seguridad'; Rec=$true; Name='Punto de restauracion'
-        Label='Crear punto de restauraci&#243;n (muy recomendado)'
-        Tip='Guarda una copia de la configuraci&#243;n de Windows para poder deshacer todo.'
+    [pscustomobject]@{ Id='RestorePoint'; Sec='Esenciales'; Icon=$I.Restore; Rec=$true; Name='Punto de restauracion'
+        Title='Crear punto de restauraci&#243;n'
+        Desc='Copia de seguridad de la configuraci&#243;n de Windows para poder deshacerlo todo. Se hace siempre lo primero.'
         Run={
             try {
                 Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
                 $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
                 Set-Reg $k 'SystemRestorePointCreationFrequency' 0
-                Checkpoint-Computer -Description 'Antes de Optimizar-Windows' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
-                Remove-ItemProperty -Path $k -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue
-                Write-Log "   [OK] Punto 'Antes de Optimizar-Windows' creado"
+                Checkpoint-Computer -Description 'Antes de PKTools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+                Remove-Reg $k 'SystemRestorePointCreationFrequency'
+                Write-Log "   [OK] Punto 'Antes de PKTools' creado"
             } catch {
                 Write-Log "   [!!] No se pudo crear: $($_.Exception.Message)"
-                $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', 'Optimizar Windows', 'YesNo', 'Warning')
+                $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', $AppName, 'YesNo', 'Warning')
                 if ($r -ne 'Yes') { $sync.RestoreOk = $false }
             }
-        } }
+        }
+        Undo={ Write-Log "   [--] Un punto de restauracion no se deshace" } }
 
-    [pscustomobject]@{ Id='Bloat'; Group='Limpieza'; Rec=$true; Name='Apps de relleno'
-        Label='Quitar apps de relleno'
-        Tip='Noticias, Tiempo, Solitario, Clipchamp, Power Automate, Teams, nuevo Outlook, To Do, Dev Home, Feedback Hub, Consejos, Skype, Candy Crush, TikTok... (se reinstalan desde Microsoft Store)'
+    [pscustomobject]@{ Id='Bloat'; Sec='Esenciales'; Icon=$I.Trash; Rec=$true; Name='Apps de relleno'
+        Title='Quitar apps de relleno'
+        Desc='Noticias, Tiempo, Solitario, Clipchamp, Teams, nuevo Outlook, To Do, Candy Crush, TikTok... Se reinstalan desde la Store.'
         Run={
             Remove-Apps @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch',
                 'Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','Microsoft.PowerAutomateDesktop',
@@ -100,20 +129,114 @@ $Tweaks = @(
                 'Microsoft.ZuneVideo','Microsoft.MixedReality.Portal','Microsoft.SkypeApp','Microsoft.549981C3F5F10',
                 'Microsoft.WindowsMaps','*CandyCrush*','*king.com*','*TikTok*','*Instagram*','*Facebook*',
                 '*Disney*','*LinkedIn*','*AmazonPrimeVideo*','*BytedancePte*')
-        } }
+        }
+        Undo={ Write-Log "   [--] Las apps quitadas se reinstalan desde Microsoft Store" } }
 
-    [pscustomobject]@{ Id='Copilot'; Group='Limpieza'; Rec=$false; Name='Copilot'
-        Label='Quitar Copilot (IA de Windows)'
-        Tip='Desinstala la app de Copilot y lo desactiva por directiva.'
+    [pscustomobject]@{ Id='Ads'; Sec='Esenciales'; Icon=$I.Star; Rec=$true; Name='Publicidad'
+        Title='Quitar publicidad y sugerencias'
+        Desc='Apps recomendadas en Inicio, consejos, notificaciones de Microsoft, apps patrocinadas y anuncios en el Explorador.'
         Run={
-            Remove-Apps @('*Copilot*')
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
-            Set-Reg 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
+            foreach ($n in $AdsKeys) { Set-Reg $CDM $n 0 }
+            Set-Reg $ADV 'ShowSyncProviderNotifications' 0
+            Set-Reg $ADV 'Start_AccountNotifications' 0
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 0
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested' 'Enabled' 0
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
+            Write-Log "   [OK] Publicidad desactivada"
+        }
+        Undo={
+            foreach ($n in $AdsKeys) { Set-Reg $CDM $n 1 }
+            Set-Reg $ADV 'ShowSyncProviderNotifications' 1
+            Remove-Reg $ADV 'Start_AccountNotifications'
+            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled'
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 1
+            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested' 'Enabled'
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
+            Write-Log "   [OK] Publicidad restaurada"
         } }
 
-    [pscustomobject]@{ Id='Temp'; Group='Limpieza'; Rec=$true; Name='Archivos temporales'
-        Label='Borrar archivos temporales'
-        Tip='Vac&#237;a las carpetas TEMP del usuario y de Windows. Lo que est&#233; en uso se queda.'
+    [pscustomobject]@{ Id='Telemetry'; Sec='Esenciales'; Icon=$I.Lock; Rec=$true; Name='Telemetria'
+        Title='Reducir telemetr&#237;a'
+        Desc='Windows env&#237;a a Microsoft solo los datos m&#237;nimos obligatorios y deja de guardar tu historial de actividad.'
+        Run={
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 1
+            foreach ($n in 'EnableActivityFeed','PublishUserActivities','UploadUserActivities') { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' $n 0 }
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0
+            Write-Log "   [OK] Telemetria reducida"
+        }
+        Undo={
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
+            foreach ($n in 'EnableActivityFeed','PublishUserActivities','UploadUserActivities') { Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' $n }
+            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled'
+            Write-Log "   [OK] Telemetria restaurada"
+        } }
+
+    [pscustomobject]@{ Id='Widgets'; Sec='Esenciales'; Icon=$I.Window; Rec=$true; Name='Widgets'
+        Title='Desactivar Widgets'
+        Desc='Quita el panel de noticias, bolsa y deportes, y el tiempo de la barra de tareas. Se nota tras reiniciar.'
+        Run={ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0; Write-Log "   [OK] Widgets desactivados" }
+        Undo={ Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests'; Write-Log "   [OK] Widgets restaurados" } }
+
+    [pscustomobject]@{ Id='Edge'; Sec='Esenciales'; Icon=$I.Globe; Rec=$true; Name='Edge dormido'
+        Title='Edge dormido'
+        Desc='Edge no arranca con Windows ni se queda abierto por detr&#225;s. No se desinstala: se puede seguir usando.'
+        Run={
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
+            $sa = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+            $props = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object Name -like 'MicrosoftEdgeAutoLaunch*'
+            foreach ($p in $props) { Set-Reg $sa $p.Name ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) 'Binary' }
+            Write-Log "   [OK] Edge ya no arranca solo"
+        }
+        Undo={
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled'
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled'
+            Write-Log "   [OK] Edge restaurado"
+        } }
+
+    [pscustomobject]@{ Id='DeliveryOpt'; Sec='Esenciales'; Icon=$I.Globe; Rec=$true; Name='Optimizacion de distribucion'
+        Title='Sin compartir actualizaciones'
+        Desc='Windows deja de usar tu conexi&#243;n para enviar actualizaciones a otros PCs. Las tuyas siguen llegando igual.'
+        Run={ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0; Write-Log "   [OK] Optimizacion de distribucion desactivada" }
+        Undo={ Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'; Write-Log "   [OK] Optimizacion de distribucion restaurada" } }
+
+    [pscustomobject]@{ Id='GameDVR'; Sec='Esenciales'; Icon=$I.Game; Rec=$true; Name='Game DVR'
+        Title='Quitar grabaci&#243;n de fondo'
+        Desc='Windows deja de grabar tus partidas en segundo plano (Game DVR). Da algo de FPS.'
+        Run={
+            Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
+            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
+            Write-Log "   [OK] Game DVR desactivado"
+        }
+        Undo={
+            Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 1
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR'
+            Write-Log "   [OK] Game DVR restaurado"
+        } }
+
+    [pscustomobject]@{ Id='Power'; Sec='Esenciales'; Icon=$I.Bolt; Rec=$true; Name='Alto rendimiento'
+        Title='Plan Alto rendimiento'
+        Desc='El procesador no baja de velocidad para ahorrar luz. Solo en sobremesa: en port&#225;tiles se salta solo.'
+        Run={
+            if (Test-Laptop) { Write-Log "   [--] Es un portatil: no se cambia el plan de energia" }
+            else { powercfg /setactive SCHEME_MIN | Out-Null; Write-Log "   [OK] Plan Alto rendimiento activado" }
+        }
+        Undo={ powercfg /setactive SCHEME_BALANCED | Out-Null; Write-Log "   [OK] Plan Equilibrado activado" } }
+
+    [pscustomobject]@{ Id='Hibernation'; Sec='Esenciales'; Icon=$I.Power; Rec=$true; Name='Hibernacion'
+        Title='Desactivar hibernaci&#243;n'
+        Desc='Libera varios GB de disco. En un sobremesa no se usa. En port&#225;tiles se salta solo.'
+        Run={
+            if (Test-Laptop) { Write-Log "   [--] Es un portatil: se deja la hibernacion" }
+            else { powercfg /hibernate off | Out-Null; Write-Log "   [OK] Hibernacion desactivada" }
+        }
+        Undo={ powercfg /hibernate on | Out-Null; Write-Log "   [OK] Hibernacion activada" } }
+
+    [pscustomobject]@{ Id='Temp'; Sec='Esenciales'; Icon=$I.Trash; Rec=$true; Name='Archivos temporales'
+        Title='Borrar archivos temporales'
+        Desc='Vac&#237;a las carpetas TEMP del usuario y de Windows. Lo que est&#233; en uso se queda.'
         Run={
             $antes = 0; $despues = 0
             foreach ($d in @($env:TEMP, "$env:SystemRoot\Temp")) {
@@ -124,248 +247,1088 @@ $Tweaks = @(
                 }
             }
             Write-Log ("   [OK] Liberados {0:N0} MB" -f (($antes - $despues) / 1MB))
-        } }
+        }
+        Undo={ Write-Log "   [--] Los temporales borrados no se recuperan (no hacen falta)" } }
 
-    [pscustomobject]@{ Id='Ads'; Group='Privacidad y anuncios'; Rec=$true; Name='Publicidad'
-        Label='Quitar publicidad y sugerencias'
-        Tip='Apps recomendadas en Inicio, consejos, notificaciones de Microsoft, apps patrocinadas, anuncios de OneDrive en el Explorador.'
+    [pscustomobject]@{ Id='Copilot'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Copilot'
+        Title='Quitar Copilot'
+        Desc='Desinstala la app de Copilot (IA de Windows) y lo desactiva por directiva.'
         Run={
-            $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
-            foreach ($n in 'SubscribedContent-338388Enabled','SubscribedContent-338389Enabled','SubscribedContent-338393Enabled',
-                           'SubscribedContent-353694Enabled','SubscribedContent-353696Enabled','SubscribedContent-310093Enabled',
-                           'SubscribedContent-338387Enabled','SystemPaneSuggestionsEnabled','SoftLandingEnabled',
-                           'SilentInstalledAppsEnabled','PreInstalledAppsEnabled','OemPreInstalledAppsEnabled',
-                           'RotatingLockScreenOverlayEnabled') { Set-Reg $cdm $n 0 }
-            $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-            Set-Reg $adv 'ShowSyncProviderNotifications' 0
-            Set-Reg $adv 'Start_IrisRecommendations' 0
-            Set-Reg $adv 'Start_AccountNotifications' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested' 'Enabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
-            Write-Log "   [OK] Publicidad desactivada"
+            Remove-Apps @('*Copilot*')
+            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
+            Set-Reg 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
+        }
+        Undo={
+            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
+            Remove-Reg 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
+            Write-Log "   [OK] Copilot permitido (la app se reinstala desde Microsoft Store)"
         } }
 
-    [pscustomobject]@{ Id='Telemetry'; Group='Privacidad y anuncios'; Rec=$true; Name='Telemetria'
-        Label='Reducir telemetr&#237;a e historial de actividad'
-        Tip='Env&#237;a a Microsoft solo los datos m&#237;nimos obligatorios.'
-        Run={
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 1
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableActivityFeed' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'PublishUserActivities' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'UploadUserActivities' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0
-            Write-Log "   [OK] Telemetria reducida"
-        } }
+    [pscustomobject]@{ Id='BgApps'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Apps en segundo plano'
+        Title='Sin apps de la Store en segundo plano'
+        Desc='Ahorra recursos, pero algunas apps (correo, Tel&#233;fono, alarmas) pueden dejar de avisar.'
+        Run={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1; Write-Log "   [OK] Apps en segundo plano desactivadas" }
+        Undo={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 0; Write-Log "   [OK] Apps en segundo plano activadas" } }
 
-    [pscustomobject]@{ Id='Widgets'; Group='Privacidad y anuncios'; Rec=$true; Name='Widgets'
-        Label='Desactivar Widgets'
-        Tip='Quita el panel de noticias, bolsa y el tiempo de la barra de tareas.'
-        Run={ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0; Write-Log "   [OK] Widgets desactivados" } }
+    [pscustomobject]@{ Id='Location'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Ubicacion'
+        Title='Desactivar ubicaci&#243;n'
+        Desc='Ninguna app sabr&#225; d&#243;nde est&#225;s. Mapas, el tiempo local o Buscar mi dispositivo dejar&#225;n de funcionar.'
+        Run={ Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value' 'Deny' 'String'; Write-Log "   [OK] Ubicacion desactivada" }
+        Undo={ Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value' 'Allow' 'String'; Write-Log "   [OK] Ubicacion activada" } }
 
-    [pscustomobject]@{ Id='Bing'; Group='Privacidad y anuncios'; Rec=$true; Name='Bing en Inicio'
-        Label='Quitar Bing del buscador de Inicio'
-        Tip='El buscador de Inicio solo buscar&#225; en el PC, sin mandar lo que escribes a internet.'
-        Run={
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'CortanaConsent' 0
-            Write-Log "   [OK] Bing quitado del buscador"
-        } }
-
-    [pscustomobject]@{ Id='Edge'; Group='Rendimiento y juegos'; Rec=$true; Name='Edge dormido'
-        Label='Edge dormido (sin desinstalarlo)'
-        Tip='Edge no arranca con Windows ni se queda en segundo plano. Se puede seguir usando.'
-        Run={
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
-            $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-            $sa  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-            $props = (Get-ItemProperty $run -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object Name -like 'MicrosoftEdgeAutoLaunch*'
-            foreach ($p in $props) { Set-Reg $sa $p.Name ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) 'Binary' }
-            Write-Log "   [OK] Edge ya no arranca solo"
-        } }
-
-    [pscustomobject]@{ Id='GameDVR'; Group='Rendimiento y juegos'; Rec=$true; Name='Game DVR'
-        Label='Quitar grabaci&#243;n de fondo (Game DVR)'
-        Tip='Windows deja de grabar las partidas en segundo plano. Da algo de FPS.'
-        Run={
-            Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
-            Write-Log "   [OK] Game DVR desactivado"
-        } }
-
-    [pscustomobject]@{ Id='GameMode'; Group='Rendimiento y juegos'; Rec=$true; Name='Modo de juego'
-        Label='Activar Modo de juego'
-        Tip='Windows da prioridad al juego cuando est&#225;s jugando.'
-        Run={ Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1; Write-Log "   [OK] Modo de juego activado" } }
-
-    [pscustomobject]@{ Id='Power'; Group='Rendimiento y juegos'; Rec=$true; Name='Alto rendimiento'
-        Label='Plan Alto rendimiento (solo sobremesa)'
-        Tip='El procesador no baja de velocidad para ahorrar luz. En port&#225;tiles se salta autom&#225;ticamente.'
-        Run={
-            if (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) {
-                Write-Log "   [--] Es un portatil: se deja el plan de energia como esta"
-            } else {
-                powercfg /setactive SCHEME_MIN | Out-Null
-                Write-Log ("   [OK] " + (powercfg /getactivescheme))
-            }
-        } }
-
-    [pscustomobject]@{ Id='Transparency'; Group='Rendimiento y juegos'; Rec=$false; Name='Transparencias'
-        Label='Quitar transparencias'
-        Tip='Ventanas y barra de tareas opacas. Ganancia peque&#241;a.'
-        Run={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0; Write-Log "   [OK] Transparencias quitadas" } }
-
-    [pscustomobject]@{ Id='FileExt'; Group='Comodidad'; Rec=$true; Name='Extensiones'
-        Label='Mostrar extensiones de archivo (.exe, .pdf...)'
-        Tip='M&#225;s seguro: ves si un archivo es realmente un programa.'
-        Run={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideFileExt' 0; Write-Log "   [OK] Extensiones visibles" } }
-
-    [pscustomobject]@{ Id='EndTask'; Group='Comodidad'; Rec=$true; Name='Finalizar tarea'
-        Label='&quot;Finalizar tarea&quot; con clic derecho en la barra'
-        Tip='Cierra programas colgados desde la barra de tareas.'
-        Run={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask' 1; Write-Log "   [OK] Finalizar tarea activado" } }
+    [pscustomobject]@{ Id='ReservedStorage'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Almacenamiento reservado'
+        Title='Liberar almacenamiento reservado'
+        Desc='Recupera unos 7 GB que Windows guarda para actualizaciones. Si el disco se llena, alguna podr&#237;a fallar.'
+        Run={ & dism.exe /Online /Set-ReservedStorageState /State:Disabled /Quiet | Out-Null; Write-Log "   [OK] Almacenamiento reservado desactivado (exit $LASTEXITCODE)" }
+        Undo={ & dism.exe /Online /Set-ReservedStorageState /State:Enabled /Quiet | Out-Null; Write-Log "   [OK] Almacenamiento reservado activado (exit $LASTEXITCODE)" } }
 )
 
-# ---------- Revision de hardware ----------
-function Test-Hardware {
-    Write-Log ""
-    Write-Log "=== REVISION DEL HARDWARE (no cambia nada) ==="
+# Perfiles de la pagina Inicio
+$Profiles = @(
+    [pscustomobject]@{ Id='Gaming';   Icon=$I.Game;  Title='Gaming';     Desc='M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.'
+        Ids=@('RestorePoint','Ads','GameDVR','Power','Hibernation','Edge','Temp') }
+    [pscustomobject]@{ Id='Privacy';  Icon=$I.Lock;  Title='Privacidad'; Desc='Menos datos a Microsoft y cero publicidad.'
+        Ids=@('RestorePoint','Ads','Telemetry','Widgets','DeliveryOpt','Edge') }
+    [pscustomobject]@{ Id='Clean';    Icon=$I.Trash; Title='Limpieza';   Desc='Fuera apps de relleno, anuncios y basura.'
+        Ids=@('RestorePoint','Bloat','Ads','Widgets','Temp') }
+    [pscustomobject]@{ Id='Full';     Icon=$I.Star;  Title='Completo';   Desc='Todo lo recomendado, sin los ajustes avanzados.'
+        Ids=@($Tweaks | Where-Object Rec | ForEach-Object Id) }
+)
+
+# ============================================================
+#  PREFERENCIAS (interruptores, se aplican al momento)
+# ============================================================
+$Prefs = @(
+    [pscustomobject]@{ Id='DarkTheme'; Icon=$I.Color; Explorer=$false; Title='Tema oscuro'; Desc='Windows y las apps en modo oscuro.'
+        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme') -eq 0 }
+        Set={ param($on) $v = if ($on) { 0 } else { 1 }
+              Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme' $v
+              Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'SystemUsesLightTheme' $v } }
+    [pscustomobject]@{ Id='Transparency'; Icon=$I.Color; Explorer=$false; Title='Transparencias'; Desc='Inicio y barra de tareas transl&#250;cidos. Apagado gasta algo menos.'
+        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency') -ne 0 }
+        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' ([int]$on) } }
+    [pscustomobject]@{ Id='FileExt'; Icon=$I.Eye; Explorer=$true; Title='Ver extensiones de archivo'; Desc='Muestra .exe, .pdf, .jpg... As&#237; ves si un archivo es un programa.'
+        Get={ (Get-Reg $ADV 'HideFileExt') -eq 0 }
+        Set={ param($on) Set-Reg $ADV 'HideFileExt' ([int](-not $on)) } }
+    [pscustomobject]@{ Id='Hidden'; Icon=$I.Eye; Explorer=$true; Title='Ver archivos ocultos'; Desc='Muestra archivos y carpetas ocultos en el Explorador.'
+        Get={ (Get-Reg $ADV 'Hidden') -eq 1 }
+        Set={ param($on) Set-Reg $ADV 'Hidden' $(if ($on) { 1 } else { 2 }) } }
+    [pscustomobject]@{ Id='GameMode'; Icon=$I.Game; Explorer=$false; Title='Modo de juego'; Desc='Windows da prioridad al juego mientras juegas.'
+        Get={ (Get-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -ne 0 }
+        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' ([int]$on) } }
+    [pscustomobject]@{ Id='Bing'; Icon=$I.Search; Explorer=$true; Title='Bing en el buscador'; Desc='Apagado: Inicio solo busca en tu PC y no manda lo que escribes a internet.'
+        Get={ ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions') -ne 1) -and ((Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled') -ne 0) }
+        Set={ param($on)
+              if ($on) { Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions'; Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 1 }
+              else { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1; Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0 } } }
+    [pscustomobject]@{ Id='StartRec'; Icon=$I.Star; Explorer=$true; Title='Recomendaciones en Inicio'; Desc='Apps y sugerencias recomendadas en el men&#250; Inicio.'
+        Get={ (Get-Reg $ADV 'Start_IrisRecommendations') -ne 0 }
+        Set={ param($on) Set-Reg $ADV 'Start_IrisRecommendations' ([int]$on) } }
+    [pscustomobject]@{ Id='TaskbarCenter'; Icon=$I.Window; Explorer=$true; Title='Barra de tareas centrada'; Desc='Apagado: iconos a la izquierda, como en Windows 10.'
+        Get={ (Get-Reg $ADV 'TaskbarAl') -ne 0 }
+        Set={ param($on) Set-Reg $ADV 'TaskbarAl' ([int]$on) } }
+    [pscustomobject]@{ Id='EndTask'; Icon=$I.Window; Explorer=$true; Title='Finalizar tarea en la barra'; Desc='Cierra programas colgados con clic derecho en la barra de tareas.'
+        Get={ (Get-Reg "$ADV\TaskbarDeveloperSettings" 'TaskbarEndTask') -eq 1 }
+        Set={ param($on) Set-Reg "$ADV\TaskbarDeveloperSettings" 'TaskbarEndTask' ([int]$on) } }
+    [pscustomobject]@{ Id='Seconds'; Icon=$I.Clock; Explorer=$true; Title='Segundos en el reloj'; Desc='Muestra los segundos en el reloj de la barra de tareas.'
+        Get={ (Get-Reg $ADV 'ShowSecondsInSystemClock') -eq 1 }
+        Set={ param($on) Set-Reg $ADV 'ShowSecondsInSystemClock' ([int]$on) } }
+    [pscustomobject]@{ Id='MouseAccel'; Icon=$I.Mouse; Explorer=$false; Title='Aceleraci&#243;n del rat&#243;n'; Desc='Para jugar se suele apagar. Se aplica al cerrar sesi&#243;n.'
+        Get={ (Get-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed') -eq '1' }
+        Set={ param($on)
+              if ($on) { $s='1'; $t1='6'; $t2='10' } else { $s='0'; $t1='0'; $t2='0' }
+              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed' $s 'String'
+              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold1' $t1 'String'
+              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' $t2 'String' } }
+    [pscustomobject]@{ Id='NumLock'; Icon=$I.Keyboard; Explorer=$false; Title='Bloq Num al encender'; Desc='El teclado num&#233;rico empieza activado.'
+        Get={ $v = Get-Reg 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators'; try { ([int64]$v -band 2) -ne 0 } catch { $false } }
+        Set={ param($on) Set-Reg 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators' $(if ($on) { '2' } else { '0' }) 'String' } }
+    [pscustomobject]@{ Id='StickyKeys'; Icon=$I.Keyboard; Explorer=$false; Title='Aviso de 5x May&#250;s'; Desc='El aviso de Teclas especiales que salta en mitad de los juegos.'
+        Get={ $v = Get-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags'; try { ([int]$v -band 4) -ne 0 } catch { $true } }
+        Set={ param($on) Set-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' $(if ($on) { '510' } else { '506' }) 'String' } }
+    [pscustomobject]@{ Id='SpotlightIcon'; Icon=$I.Photo; Explorer=$true; Title='Icono de Spotlight en el escritorio'; Desc='El icono &quot;M&#225;s informaci&#243;n sobre esta imagen&quot; que pone Windows Spotlight.'
+        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel' '{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}') -ne 1 }
+        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel' '{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}' ([int](-not $on)) } }
+    [pscustomobject]@{ Id='HAGS'; Icon=$I.Bolt; Explorer=$false; Title='Programaci&#243;n de GPU acelerada'; Desc='La gr&#225;fica organiza su propio trabajo (HAGS). Puede bajar algo la latencia. Requiere reiniciar.'
+        Get={ (Get-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode') -eq 2 }
+        Set={ param($on) Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' $(if ($on) { 2 } else { 1 }); Write-Log "   (reinicia el PC para que se aplique)" } }
+)
+
+# ============================================================
+#  ARRANQUE (programas que se abren con Windows)
+# ============================================================
+$StartupHints = @(
+    @{ Rx='SecurityHealth';        Hint='Icono del antivirus de Windows. Mejor dejarlo activado.' }
+    @{ Rx='Vanguard';              Hint='Antitrampas de Riot. Necesario para Valorant y LoL.' }
+    @{ Rx='RiotClient';            Hint='Cliente de Riot. Se puede abrir a mano al jugar.' }
+    @{ Rx='OneDrive';              Hint='Sincroniza con la nube de Microsoft. Si no la usas, desact&#237;valo.' }
+    @{ Rx='Steam';                 Hint='Puedes abrir Steam a mano cuando vayas a jugar.' }
+    @{ Rx='Discord';               Hint='Puedes abrir Discord a mano cuando lo necesites.' }
+    @{ Rx='EdgeAutoLaunch';        Hint='Edge abri&#233;ndose solo por detr&#225;s. Desact&#237;valo.' }
+    @{ Rx='GoogleUpdater';         Hint='Actualiza Chrome. Es peque&#241;o: mejor dejarlo.' }
+    @{ Rx='GoogleDrive';           Hint='Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo.' }
+    @{ Rx='LGHUB|Razer|iCUE|Corsair'; Hint='Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta.' }
+    @{ Rx='Gemini|Copilot';        Hint='Asistente de IA. Se puede abrir a mano.' }
+    @{ Rx='Spotify';               Hint='Puedes abrir Spotify a mano.' }
+)
+function Get-StartupEntries {
+    $list = New-Object System.Collections.ArrayList
+    $sources = @(
+        @{ Run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run';             Ap='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+        @{ Run='HKLM:\Software\Microsoft\Windows\CurrentVersion\Run';             Ap='HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+        @{ Run='HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Ap='HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
+    )
+    foreach ($s in $sources) {
+        $p = Get-ItemProperty $s.Run -ErrorAction SilentlyContinue
+        if (-not $p) { continue }
+        $ap = Get-ItemProperty $s.Ap -ErrorAction SilentlyContinue
+        foreach ($prop in ($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' })) {
+            $raw = if ($ap) { $ap.($prop.Name) } else { $null }
+            $enabled = -not ($raw -and (($raw[0] -band 1) -eq 1))
+            [void]$list.Add([pscustomobject]@{ Name = $prop.Name; Cmd = "$($prop.Value)"; Ap = $s.Ap; Enabled = $enabled })
+        }
+    }
+    foreach ($f in @(@{ Dir = [Environment]::GetFolderPath('Startup');       Ap = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+                     @{ Dir = [Environment]::GetFolderPath('CommonStartup'); Ap = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' })) {
+        $ap = Get-ItemProperty $f.Ap -ErrorAction SilentlyContinue
+        Get-ChildItem $f.Dir -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' | ForEach-Object {
+            $raw = if ($ap) { $ap.($_.Name) } else { $null }
+            $enabled = -not ($raw -and (($raw[0] -band 1) -eq 1))
+            [void]$list.Add([pscustomobject]@{ Name = $_.Name; Cmd = $_.FullName; Ap = $f.Ap; Enabled = $enabled })
+        }
+    }
+    return $list
+}
+function Set-StartupEntry($entry, [bool]$on) {
+    $b = if ($on) { 2 } else { 3 }
+    Set-Reg $entry.Ap $entry.Name ([byte[]]($b,0,0,0,0,0,0,0,0,0,0,0)) 'Binary'
+    $entry.Enabled = $on
+}
+
+# ============================================================
+#  PROGRAMAS (winget)
+# ============================================================
+$Apps = @(
+    [pscustomobject]@{ Cat='Navegadores';  Name='Google Chrome'; Id='Google.Chrome' }
+    [pscustomobject]@{ Cat='Navegadores';  Name='Firefox';       Id='Mozilla.Firefox' }
+    [pscustomobject]@{ Cat='Navegadores';  Name='Brave';         Id='Brave.Brave' }
+    [pscustomobject]@{ Cat='Juegos';       Name='Steam';         Id='Valve.Steam' }
+    [pscustomobject]@{ Cat='Juegos';       Name='Epic Games';    Id='EpicGames.EpicGamesLauncher' }
+    [pscustomobject]@{ Cat='Juegos';       Name='Discord';       Id='Discord.Discord' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='7-Zip';         Id='7zip.7zip' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='VLC';           Id='VideoLAN.VLC' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='Everything';    Id='voidtools.Everything' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='PowerToys';     Id='Microsoft.PowerToys' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='ShareX';        Id='ShareX.ShareX' }
+    [pscustomobject]@{ Cat='Utilidades';   Name='qBittorrent';   Id='qBittorrent.qBittorrent' }
+    [pscustomobject]@{ Cat='Multimedia';   Name='OBS Studio';    Id='OBSProject.OBSStudio' }
+    [pscustomobject]@{ Cat='Programacion'; Name='VS Code';       Id='Microsoft.VisualStudioCode' }
+    [pscustomobject]@{ Cat='Programacion'; Name='Git';           Id='Git.Git' }
+    [pscustomobject]@{ Cat='Programacion'; Name='Node.js LTS';   Id='OpenJS.NodeJS.LTS' }
+    [pscustomobject]@{ Cat='Programacion'; Name='Python 3.13';   Id='Python.Python.3.13' }
+    [pscustomobject]@{ Cat='Programacion'; Name='Notepad++';     Id='Notepad++.Notepad++' }
+)
+
+# ============================================================
+#  HERRAMIENTAS (acciones de un clic)
+# ============================================================
+$DrsDir    = 'C:\ProgramData\NVIDIA Corporation\Drs'
+$BackupDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PKTools\NVIDIA'
+$Tools = @(
+    [pscustomobject]@{ Id='FixSearch'; Icon=$I.Search; Btn='Reparar'; Title='Reparar el buscador'
+        Desc='Activa la indexaci&#243;n en modo Cl&#225;sica (solo tus carpetas) y reinicia el buscador. Quita el aviso &quot;Se deshabilit&#243; la indexaci&#243;n&quot;.'
+        Run={
+            try { Set-Service WSearch -StartupType Automatic -ErrorAction Stop; Start-Service WSearch -ErrorAction Stop; Write-Log "   [OK] Servicio Windows Search activo" } catch { Write-Log "   [!!] $($_.Exception.Message)" }
+            Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows Search\Gather\Windows\SystemIndex' 'EnableFindMyFiles' 0
+            Get-Process SearchHost, SearchApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Write-Log "   [OK] Indexacion en modo Clasica y buscador reiniciado"
+        } }
+    [pscustomobject]@{ Id='RestoreNow'; Icon=$I.Restore; Btn='Crear'; Title='Crear punto de restauraci&#243;n'
+        Desc='Guarda ahora mismo una copia de la configuraci&#243;n de Windows.'
+        Run={ & ($Tweaks | Where-Object Id -eq 'RestorePoint').Run; $sync.HwLoaded = $false } }
+    [pscustomobject]@{ Id='OpenRestore'; Icon=$I.Undo; Btn='Abrir'; Title='Volver a un punto de restauraci&#243;n'
+        Desc='Abre Restaurar sistema para deshacer cambios volviendo a un punto anterior.'
+        Run={ Start-Process rstrui.exe; Write-Log "   [OK] Restaurar sistema abierto" } }
+    [pscustomobject]@{ Id='NvBackup'; Icon=$I.Save; Btn='Guardar'; Title='Copia de ajustes de NVIDIA'
+        Desc='Guarda tus ajustes 3D (baja latencia, l&#237;mite de FPS, G-SYNC...) en Documentos\PKTools\NVIDIA.'
+        Run={
+            if (-not (Test-Path "$DrsDir\nvdrsdb0.bin")) { Write-Log "   [--] No hay ajustes de NVIDIA en este PC"; return }
+            $dst = Join-Path $BackupDir (Get-Date -Format 'yyyy-MM-dd_HH-mm')
+            New-Item -ItemType Directory -Force $dst | Out-Null
+            Copy-Item "$DrsDir\nvdrsdb*.bin" $dst -Force
+            Write-Log "   [OK] Copia guardada en $dst"
+        } }
+    [pscustomobject]@{ Id='NvRestore'; Icon=$I.Undo; Btn='Restaurar'; Title='Restaurar ajustes de NVIDIA'
+        Desc='Recupera la &#250;ltima copia. &#218;til si una actualizaci&#243;n del driver te los ha borrado. La pantalla puede parpadear.'
+        Run={
+            $last = Get-ChildItem $BackupDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+            if (-not $last) { Write-Log "   [--] No hay ninguna copia. Usa antes 'Copia de ajustes de NVIDIA'."; return }
+            $r = [System.Windows.MessageBox]::Show("Restaurar los ajustes de NVIDIA de $($last.Name)? La pantalla puede parpadear un momento.", $AppName, 'YesNo', 'Question')
+            if ($r -ne 'Yes') { return }
+            try {
+                Stop-Service 'NVDisplay.ContainerLocalSystem' -Force -ErrorAction Stop
+                Copy-Item "$($last.FullName)\nvdrsdb*.bin" $DrsDir -Force -ErrorAction Stop
+                Write-Log "   [OK] Ajustes de NVIDIA restaurados desde $($last.Name)"
+            } catch { Write-Log "   [!!] $($_.Exception.Message)" }
+            finally { Start-Service 'NVDisplay.ContainerLocalSystem' -ErrorAction SilentlyContinue }
+        } }
+    [pscustomobject]@{ Id='Explorer'; Icon=$I.Refresh; Btn='Reiniciar'; Title='Reiniciar el Explorador'
+        Desc='Aplica al momento los cambios de la barra de tareas, iconos y Explorador sin reiniciar el PC.'
+        Run={
+            Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 1500
+            if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+            Write-Log "   [OK] Explorador reiniciado"
+        } }
+    [pscustomobject]@{ Id='RepairWin'; Icon=$I.Shield; Btn='Abrir'; Title='Reparar archivos de Windows'
+        Desc='Ejecuta SFC y DISM en una ventana aparte. Tarda 10-20 minutos. &#218;til si Windows da errores raros.'
+        Run={
+            Start-Process powershell.exe -ArgumentList '-NoProfile -NoExit -Command "Write-Host ''PKTools - Reparando Windows (no cierres esta ventana)'' -ForegroundColor Magenta; DISM /Online /Cleanup-Image /RestoreHealth; sfc /scannow; Write-Host ''Terminado. Ya puedes cerrar esta ventana.'' -ForegroundColor Green"'
+            Write-Log "   [OK] Reparacion iniciada en otra ventana"
+        } }
+    [pscustomobject]@{ Id='DiskClean'; Icon=$I.Trash; Btn='Abrir'; Title='Liberador de espacio'
+        Desc='La herramienta de Windows para borrar restos de actualizaciones, miniaturas y la papelera.'
+        Run={ Start-Process cleanmgr.exe; Write-Log "   [OK] Liberador de espacio abierto" } }
+)
+
+# ============================================================
+#  EQUIPO (diagnostico, no cambia nada)
+# ============================================================
+function Get-HwInfo {
+    $h = [ordered]@{}
+    try { $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $h.Cpu = @{ Val = ($cpu.Name.Trim() -replace '\(R\)|\(TM\)|CPU|\s+@.*$', '' -replace '\s+', ' '); Hint = "$($cpu.NumberOfCores) n&#250;cleos / $($cpu.NumberOfLogicalProcessors) hilos"; State = 'info' } } catch {}
     try {
         $ram = Get-CimInstance Win32_PhysicalMemory
         $mhz = ($ram | Select-Object -First 1).ConfiguredClockSpeed
-        $part = "$(($ram | Select-Object -First 1).PartNumber)".Trim()
-        Write-Log ("RAM: {0} GB a {1} MHz ({2})" -f [int](($ram | Measure-Object Capacity -Sum).Sum / 1GB), $mhz, $part)
-        if ($mhz -le 2666) { Write-Log "   [!!] RAM a velocidad basica: si es DDR4 3200/3600 o DDR5, activa XMP/EXPO en la BIOS." }
-        else { Write-Log "   [OK] Velocidad de RAM correcta" }
+        $gb = [int](($ram | Measure-Object Capacity -Sum).Sum / 1GB)
+        if ($mhz -le 2666) { $h.Ram = @{ Val = "$gb GB a $mhz MHz"; Hint = 'Va a velocidad b&#225;sica: activa XMP/EXPO en la BIOS'; State = 'warn' } }
+        else { $h.Ram = @{ Val = "$gb GB a $mhz MHz"; Hint = 'Velocidad correcta (XMP/EXPO activo)'; State = 'ok' } }
     } catch {}
     try {
-        Get-CimInstance Win32_VideoController | ForEach-Object {
-            Write-Log ("Grafica: {0} | {1} Hz (max {2} Hz)" -f $_.Name, $_.CurrentRefreshRate, $_.MaxRefreshRate)
-            if ($_.CurrentRefreshRate -and $_.MaxRefreshRate -gt ($_.CurrentRefreshRate + 5)) {
-                Write-Log "   [!!] El monitor admite mas Hz: Configuracion > Sistema > Pantalla > Pantalla avanzada"
-            }
+        $gpu = Get-CimInstance Win32_VideoController | Where-Object CurrentRefreshRate | Select-Object -First 1
+        if (-not $gpu) { $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1 }
+        $h.Gpu = @{ Val = $gpu.Name; Hint = "Driver $($gpu.DriverVersion)"; State = 'info' }
+        if ($gpu.CurrentRefreshRate) {
+            if ($gpu.MaxRefreshRate -gt ($gpu.CurrentRefreshRate + 5)) { $h.Hz = @{ Val = "$($gpu.CurrentRefreshRate) Hz"; Hint = "Admite $($gpu.MaxRefreshRate) Hz: s&#250;belo en Pantalla avanzada"; State = 'warn' } }
+            else { $h.Hz = @{ Val = "$($gpu.CurrentRefreshRate) Hz"; Hint = "$($gpu.CurrentHorizontalResolution)x$($gpu.CurrentVerticalResolution), a su m&#225;ximo"; State = 'ok' } }
         }
     } catch {}
     try {
         if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
             $txt = (nvidia-smi -q -d MEMORY) -join "`n"
             if ($txt -match 'BAR1 Memory Usage\s+Total\s+:\s+(\d+)') {
-                if ([int]$Matches[1] -gt 256) { Write-Log "   [OK] Resizable BAR activado ($($Matches[1]) MiB)" }
-                else { Write-Log "   [!!] Resizable BAR apagado: activalo en la BIOS (Re-Size BAR + Above 4G Decoding)" }
+                if ([int]$Matches[1] -gt 256) { $h.Bar = @{ Val = 'Activado'; Hint = "Ventana de $($Matches[1]) MiB"; State = 'ok' } }
+                else { $h.Bar = @{ Val = 'Apagado'; Hint = 'Activa Re-Size BAR y Above 4G Decoding en la BIOS'; State = 'warn' } }
             }
-        }
+        } else { $h.Bar = @{ Val = 'Sin comprobar'; Hint = 'Solo se comprueba en gr&#225;ficas NVIDIA'; State = 'info' } }
     } catch {}
     try {
-        $plan = powercfg /getactivescheme
-        Write-Log "Energia: $plan"
+        $c = Get-PSDrive ($env:SystemDrive.TrimEnd(':'))
+        $free = $c.Free / 1GB; $tot = ($c.Used + $c.Free) / 1GB
+        $st = if ($free / $tot -lt 0.1) { 'warn' } else { 'ok' }
+        $kind = try { (Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(':') | Get-Disk | Get-PhysicalDisk).MediaType } catch { '' }
+        $h.Disk = @{ Val = ("{0:N0} GB libres" -f $free); Hint = ("de {0:N0} GB {1}" -f $tot, $kind); State = $st }
+    } catch {}
+    try {
+        $plan = (powercfg /getactivescheme) -replace '^.*\(', '' -replace '\)\s*$', ''
+        $h.Power = @{ Val = $plan; Hint = $(if (Test-Laptop) { 'Port&#225;til' } else { 'Sobremesa' }); State = 'info' }
     } catch {}
     try {
         $n = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue).Count
-        Write-Log "Puntos de restauracion: $n"
+        if ($n -eq 0) { $h.Restore = @{ Val = '0 puntos'; Hint = 'Crea uno en Optimizar antes de tocar nada'; State = 'warn' } }
+        else { $h.Restore = @{ Val = "$n puntos"; Hint = 'Puedes volver atr&#225;s si algo falla'; State = 'ok' } }
     } catch {}
+    try {
+        $act = New-Object System.Collections.ArrayList
+        foreach ($hive in 'HKCU', 'HKLM') {
+            $p  = Get-ItemProperty "$($hive):\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue
+            $sa = Get-ItemProperty "$($hive):\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" -ErrorAction SilentlyContinue
+            if ($p) { $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object {
+                $off = $sa -and $sa.($_.Name) -and ($sa.($_.Name)[0] % 2 -eq 1)
+                if (-not $off) { [void]$act.Add($_.Name) } } }
+        }
+        $st = if ($act.Count -gt 6) { 'warn' } else { 'ok' }
+        $h.Startup = @{ Val = "$($act.Count) activos"; Hint = (($act | Select-Object -First 6) -join ', '); State = $st; List = $act }
+    } catch {}
+    try { $os = Get-CimInstance Win32_OperatingSystem
+          $h.Os = @{ Val = ($os.Caption -replace 'Microsoft ', ''); Hint = "Compilaci&#243;n $($os.BuildNumber)"; State = 'info' } } catch {}
+    return $h
 }
 
-# ---------- Ventana ----------
-$groups = 'Seguridad','Limpieza','Privacidad y anuncios','Rendimiento y juegos','Comodidad'
-$groupXaml = foreach ($g in $groups) {
-    $checks = foreach ($t in ($Tweaks | Where-Object Group -eq $g)) {
-        $state = if ($t.Rec) { 'True' } else { 'False' }
-        "<CheckBox x:Name=`"chk_$($t.Id)`" Content=`"$($t.Label)`" ToolTip=`"$($t.Tip)`" IsChecked=`"$state`" Margin=`"4,5`" Foreground=`"#EEEEEE`" FontSize=`"13`"/>"
-    }
-    "<GroupBox Header=`"$g`" Margin=`"6`" Padding=`"6`" Foreground=`"#4FC3F7`" BorderBrush=`"#3A3A3A`" FontSize=`"14`"><StackPanel>$($checks -join '')</StackPanel></GroupBox>"
+# ============================================================
+#  XAML - generadores de tarjetas
+# ============================================================
+function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [string]$ctlName, [string]$ctlStyle) {
+@"
+<Border x:Name="card_$name" Style="{StaticResource Card}" Tag="$name">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource Bubble}"><TextBlock Text="&#x$icon;" Style="{StaticResource Icon}"/></Border>
+    <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+      <TextBlock Text="$title" Style="{StaticResource CardTitle}"/>
+      <TextBlock Text="$desc" Style="{StaticResource CardDesc}"/>
+    </StackPanel>
+    <CheckBox x:Name="$ctlName" Tag="$name" Grid.Column="2" Style="{StaticResource $ctlStyle}" VerticalAlignment="Center"/>
+  </Grid>
+</Border>
+"@
 }
+$essCards  = ($Tweaks | Where-Object Sec -eq 'Esenciales' | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
+$advCards  = ($Tweaks | Where-Object Sec -eq 'Avanzados'  | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
+$prefCards = ($Prefs | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
+$appIdx = 0
+$appSections = ($Apps | Group-Object Cat | ForEach-Object {
+    $cards = ($_.Group | ForEach-Object {
+        $_ | Add-Member -NotePropertyName Key -NotePropertyValue "a_$appIdx" -Force
+        New-Card "a_$appIdx" $I.Apps $_.Name $_.Id "app_$appIdx" 'Round'
+        $appIdx++
+    }) -join ''
+    $cat = $_.Name -replace 'Programacion', 'Programaci&#243;n'
+    "<TextBlock Text=`"$cat`" Style=`"{StaticResource Section}`"/><UniformGrid Columns=`"3`">$cards</UniformGrid>"
+}) -join ''
+$profileCards = ($Profiles | ForEach-Object {
+@"
+<Button x:Name="prof_$($_.Id)" Tag="$($_.Id)" Style="{StaticResource ProfileBtn}">
+  <StackPanel>
+    <Border Style="{StaticResource Bubble}" HorizontalAlignment="Left" Width="44" Height="44" CornerRadius="12"><TextBlock Text="&#x$($_.Icon);" Style="{StaticResource Icon}" FontSize="20"/></Border>
+    <TextBlock Text="$($_.Title)" FontSize="17" FontWeight="SemiBold" Foreground="#F4F1FA" Margin="0,14,0,4"/>
+    <TextBlock Text="$($_.Desc)" Style="{StaticResource CardDesc}"/>
+    <TextBlock Text="$($_.Ids.Count) ajustes  &#x2192;" Foreground="#C084FC" FontSize="12" Margin="0,12,0,0"/>
+  </StackPanel>
+</Button>
+"@ }) -join ''
+$hwKeys = [ordered]@{ Cpu=@($I.Cpu,'Procesador'); Ram=@($I.Ram,'Memoria RAM'); Gpu=@($I.Monitor,'Tarjeta gr&#225;fica'); Hz=@($I.Monitor,'Monitor')
+                      Bar=@($I.Bolt,'Resizable BAR'); Disk=@($I.Disk,'Disco del sistema'); Power=@($I.Power,'Plan de energ&#237;a')
+                      Restore=@($I.Restore,'Restauraci&#243;n'); Startup=@($I.Apps,'Arranque'); Os=@($I.Window,'Windows') }
+$hwCards = ($hwKeys.Keys | ForEach-Object {
+@"
+<Border Style="{StaticResource Card}">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource Bubble}" VerticalAlignment="Top"><TextBlock Text="&#x$($hwKeys[$_][0]);" Style="{StaticResource Icon}"/></Border>
+    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+      <StackPanel Orientation="Horizontal">
+        <Ellipse x:Name="hwdot_$_" Width="8" Height="8" Fill="#4B4560" Margin="0,0,7,0" VerticalAlignment="Center"/>
+        <TextBlock Text="$($hwKeys[$_][1])" Foreground="#9A95AD" FontSize="12"/>
+      </StackPanel>
+      <TextBlock x:Name="hwval_$_" Text="..." Foreground="#F4F1FA" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,2" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="hwhint_$_" Text="" Style="{StaticResource CardDesc}"/>
+    </StackPanel>
+  </Grid>
+</Border>
+"@ }) -join ''
+
+$toolCards = ($Tools | ForEach-Object {
+@"
+<Border Style="{StaticResource Card}">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource Bubble}"><TextBlock Text="&#x$($_.Icon);" Style="{StaticResource Icon}"/></Border>
+    <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+      <TextBlock Text="$($_.Title)" Style="{StaticResource CardTitle}"/>
+      <TextBlock Text="$($_.Desc)" Style="{StaticResource CardDesc}"/>
+    </StackPanel>
+    <Button x:Name="tool_$($_.Id)" Tag="$($_.Id)" Grid.Column="2" Content="$($_.Btn)" Margin="0" Padding="16,7" VerticalAlignment="Center"/>
+  </Grid>
+</Border>
+"@ }) -join ''
+
+function New-Nav($name, $icon, $text) {
+    "<RadioButton x:Name=`"nav_$name`" Tag=`"$name`" GroupName=`"nav`" Style=`"{StaticResource Nav}`"><StackPanel Orientation=`"Horizontal`"><TextBlock Text=`"&#x$icon;`" Style=`"{StaticResource Icon}`" Width=`"22`" FontSize=`"16`"/><TextBlock Text=`"$text`" Margin=`"12,0,0,0`" VerticalAlignment=`"Center`"/></StackPanel></RadioButton>"
+}
+$navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optimizar') + (New-Nav 'Prefs' $I.Toggle 'Preferencias') +
+            (New-Nav 'Startup' $I.Rocket 'Arranque') + (New-Nav 'Apps' $I.Apps 'Programas') + (New-Nav 'Tools' $I.Repair 'Herramientas') +
+            (New-Nav 'Hw' $I.Pc 'Mi equipo') + (New-Nav 'Log' $I.Log 'Actividad')
 
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Optimizar Windows" Width="860" Height="720" MinWidth="640" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="#1B1B1F" FontFamily="Segoe UI">
+        Title="$AppName" Width="1240" Height="820" MinWidth="980" MinHeight="640"
+        WindowStartupLocation="CenterScreen" Background="#0B0A10" Foreground="#E9E6F2"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13">
   <Window.Resources>
-    <Style TargetType="Button">
-      <Setter Property="Margin" Value="5"/>
-      <Setter Property="Padding" Value="14,7"/>
-      <Setter Property="Foreground" Value="White"/>
-      <Setter Property="Background" Value="#2D2D35"/>
-      <Setter Property="BorderBrush" Value="#44444F"/>
-      <Setter Property="FontSize" Value="13"/>
+    <Style x:Key="Icon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="Foreground" Value="#C084FC"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Bubble" TargetType="Border">
+      <Setter Property="Width" Value="40"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Background" Value="#22183A"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="#15131D"/>
+      <Setter Property="BorderBrush" Value="#262236"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="16,14"/>
+      <Setter Property="Margin" Value="0,0,12,12"/>
       <Setter Property="Cursor" Value="Hand"/>
     </Style>
+    <Style x:Key="CardTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#F4F1FA"/>
+    </Style>
+    <Style x:Key="CardDesc" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="#9A95AD"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="0,3,0,0"/>
+    </Style>
+    <Style x:Key="Section" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Foreground" Value="#8B84A3"/>
+      <Setter Property="Margin" Value="2,8,0,10"/>
+    </Style>
+    <Style x:Key="PageTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="26"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#F4F1FA"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI"/>
+    </Style>
+    <Style x:Key="PageSub" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#9A95AD"/>
+      <Setter Property="Margin" Value="0,4,0,18"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <Style x:Key="Nav" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#B7B1C9"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="10,2"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid>
+              <Border x:Name="bg" Background="Transparent" CornerRadius="8" Padding="12,10">
+                <ContentPresenter/>
+              </Border>
+              <Border x:Name="bar" Width="3" Height="18" CornerRadius="2" Background="#A855F7" HorizontalAlignment="Left" Visibility="Collapsed"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#17141F"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="#1F1830"/>
+                <Setter TargetName="bar" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#E9E6F2"/>
+      <Setter Property="Background" Value="#1B1826"/>
+      <Setter Property="BorderBrush" Value="#2E2942"/>
+      <Setter Property="Padding" Value="18,9"/>
+      <Setter Property="Margin" Value="0,0,10,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#A855F7"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.8"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background">
+        <Setter.Value>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#9333EA" Offset="0"/>
+            <GradientStop Color="#C026D3" Offset="1"/>
+          </LinearGradientBrush>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#B15CF5"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="28,10"/>
+    </Style>
+    <Style x:Key="ProfileBtn" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,12,0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="#15131D" BorderBrush="#262236" BorderThickness="1" CornerRadius="14" Padding="18">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="BorderBrush" Value="#A855F7"/>
+                <Setter TargetName="b" Property="Background" Value="#1A1526"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="Round" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="c" Width="24" Height="24" CornerRadius="12" BorderThickness="2" BorderBrush="#4B4560" Background="Transparent">
+              <Path x:Name="m" Data="M6,12 L10,16 L17.5,8" Stroke="White" StrokeThickness="2.2" Visibility="Collapsed" Margin="-2,-2,0,0"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="c" Property="BorderBrush" Value="#C084FC"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="c" Property="Background" Value="#A855F7"/>
+                <Setter TargetName="c" Property="BorderBrush" Value="#A855F7"/>
+                <Setter TargetName="m" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="t" Width="44" Height="22" CornerRadius="11" Background="#2A2638" BorderBrush="#3A3550" BorderThickness="1">
+              <Ellipse x:Name="k" Width="14" Height="14" Fill="#8B84A3" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="t" Property="Background" Value="#A855F7"/>
+                <Setter TargetName="t" Property="BorderBrush" Value="#A855F7"/>
+                <Setter TargetName="k" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="k" Property="Margin" Value="0,0,4,0"/>
+                <Setter TargetName="k" Property="Fill" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="6"/>
+      <Setter Property="MinWidth" Value="6"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border Background="#3A3550" CornerRadius="3"/></ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
-  <Grid Margin="12">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="150"/>
-    </Grid.RowDefinitions>
-    <StackPanel Grid.Row="0" Margin="6,0,6,8">
-      <TextBlock Text="Optimizar Windows" FontSize="24" FontWeight="SemiBold" Foreground="White"/>
-      <TextBlock Foreground="#AAAAAA" FontSize="12" TextWrapping="Wrap"
-                 Text="Marca lo que quieras y pulsa Aplicar. Pasa el rat&#243;n por encima de cada opci&#243;n para ver qu&#233; hace. No desinstala Edge ni toca Windows Update ni el antivirus."/>
-    </StackPanel>
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-      <UniformGrid Columns="2" VerticalAlignment="Top">
-        $($groupXaml -join "`n")
-      </UniformGrid>
-    </ScrollViewer>
-    <DockPanel Grid.Row="2" Margin="0,6" LastChildFill="False">
-      <Button x:Name="btnRec" Content="Recomendado" DockPanel.Dock="Left"/>
-      <Button x:Name="btnNone" Content="Desmarcar todo" DockPanel.Dock="Left"/>
-      <Button x:Name="btnHw" Content="Revisar hardware" DockPanel.Dock="Left"/>
-      <Button x:Name="btnApply" Content="Aplicar" DockPanel.Dock="Right" Background="#0B7A3E" BorderBrush="#16A35A" FontWeight="SemiBold" Padding="26,7"/>
-    </DockPanel>
-    <TextBox x:Name="txtLog" Grid.Row="3" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"
-             Background="#111114" Foreground="#9FE3B4" BorderBrush="#333" FontFamily="Consolas" FontSize="12" Padding="6"/>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="230"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- ===== Menu lateral ===== -->
+    <Border Grid.Column="0" Background="#0F0E15" BorderBrush="#1C1928" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="22,26,0,28">
+          <Border Width="40" Height="40" CornerRadius="11">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#7C3AED" Offset="0"/>
+                <GradientStop Color="#D946EF" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+            <TextBlock Text="PK" Foreground="White" FontWeight="Black" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+            <TextBlock Text="$AppName" FontSize="18" FontWeight="Bold" Foreground="#F4F1FA" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+            <TextBlock Text="Windows, sin ponzo&#241;a" FontSize="11" Foreground="#8B84A3"/>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="24,0,0,20">
+          <TextBlock Text="v$AppVersion  &#183;  github.com/Jperezr24" FontSize="11" Foreground="#5E5874"/>
+        </StackPanel>
+        <StackPanel>
+          $navItems
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- ===== Contenido ===== -->
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <!-- Buscador -->
+      <Border Grid.Row="0" Margin="32,22,32,0" HorizontalAlignment="Right" Width="320" Background="#15131D" BorderBrush="#262236" BorderThickness="1" CornerRadius="10">
+        <Grid>
+          <TextBlock Text="&#x$($I.Search);" Style="{StaticResource Icon}" FontSize="13" Foreground="#6E6787" HorizontalAlignment="Left" Margin="12,0,0,0"/>
+          <TextBlock x:Name="searchHint" Text="Buscar ajuste o programa..." Foreground="#6E6787" VerticalAlignment="Center" Margin="36,0,0,0" IsHitTestVisible="False"/>
+          <TextBox x:Name="txtSearch" Background="Transparent" Foreground="#E9E6F2" BorderThickness="0" CaretBrush="#C084FC" VerticalContentAlignment="Center" Padding="32,8,8,8"/>
+        </Grid>
+      </Border>
+
+      <!-- ===== Paginas ===== -->
+      <Grid Grid.Row="1" Margin="32,0,20,0">
+
+        <!-- INICIO -->
+        <ScrollViewer x:Name="page_Home" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="0,0,12,20">
+            <TextBlock Text="Hola &#x1F44B;" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Elige un perfil para empezar. Marca los ajustes adecuados y podr&#225;s revisarlos antes de aplicar." Style="{StaticResource PageSub}"/>
+            <UniformGrid Columns="4" Margin="0,0,0,26">
+              $profileCards
+            </UniformGrid>
+            <TextBlock Text="ESTADO DE TU PC" Style="{StaticResource Section}"/>
+            <UniformGrid Columns="4">
+              <Border Style="{StaticResource Card}"><StackPanel><StackPanel Orientation="Horizontal"><Ellipse x:Name="sdot_Ram" Width="8" Height="8" Fill="#4B4560" Margin="0,0,7,0"/><TextBlock Text="Memoria RAM" Foreground="#9A95AD" FontSize="12"/></StackPanel><TextBlock x:Name="sval_Ram" Text="..." FontSize="18" FontWeight="SemiBold" Margin="0,6,0,0" Foreground="#F4F1FA"/></StackPanel></Border>
+              <Border Style="{StaticResource Card}"><StackPanel><StackPanel Orientation="Horizontal"><Ellipse x:Name="sdot_Hz" Width="8" Height="8" Fill="#4B4560" Margin="0,0,7,0"/><TextBlock Text="Monitor" Foreground="#9A95AD" FontSize="12"/></StackPanel><TextBlock x:Name="sval_Hz" Text="..." FontSize="18" FontWeight="SemiBold" Margin="0,6,0,0" Foreground="#F4F1FA"/></StackPanel></Border>
+              <Border Style="{StaticResource Card}"><StackPanel><StackPanel Orientation="Horizontal"><Ellipse x:Name="sdot_Restore" Width="8" Height="8" Fill="#4B4560" Margin="0,0,7,0"/><TextBlock Text="Restauraci&#243;n" Foreground="#9A95AD" FontSize="12"/></StackPanel><TextBlock x:Name="sval_Restore" Text="..." FontSize="18" FontWeight="SemiBold" Margin="0,6,0,0" Foreground="#F4F1FA"/></StackPanel></Border>
+              <Border Style="{StaticResource Card}"><StackPanel><StackPanel Orientation="Horizontal"><Ellipse x:Name="sdot_Startup" Width="8" Height="8" Fill="#4B4560" Margin="0,0,7,0"/><TextBlock Text="Arranque" Foreground="#9A95AD" FontSize="12"/></StackPanel><TextBlock x:Name="sval_Startup" Text="..." FontSize="18" FontWeight="SemiBold" Margin="0,6,0,0" Foreground="#F4F1FA"/></StackPanel></Border>
+            </UniformGrid>
+            <TextBlock x:Name="homeHint" Text="" Style="{StaticResource CardDesc}" Margin="2,4,0,0"/>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- OPTIMIZAR -->
+        <Grid x:Name="page_Tweaks" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Optimizar" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Marca lo que quieras y pulsa Aplicar. Siempre se crea antes un punto de restauraci&#243;n si est&#225; marcado." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,0,10">
+              <TextBlock Text="ESENCIALES" Style="{StaticResource Section}"/>
+              <UniformGrid Columns="2">$essCards</UniformGrid>
+              <TextBlock Text="AVANZADOS  &#183;  CON CUIDADO" Style="{StaticResource Section}" Foreground="#F59E0B" Margin="2,14,0,10"/>
+              <UniformGrid Columns="2">$advCards</UniformGrid>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- PREFERENCIAS -->
+        <Grid x:Name="page_Prefs" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Preferencias" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Muestran c&#243;mo est&#225; tu Windows ahora mismo y se aplican al instante al pulsarlas." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$prefCards</UniformGrid>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- ARRANQUE -->
+        <Grid x:Name="page_Startup" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Arranque" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Programas que se abren solos al encender el PC. Apagarlos no los desinstala: solo dejan de arrancar solos. Se aplica al momento." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <UniformGrid x:Name="startupGrid" Columns="2" VerticalAlignment="Top" Margin="0,0,0,10"/>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- HERRAMIENTAS -->
+        <Grid x:Name="page_Tools" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Herramientas" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Acciones de un clic para arreglar y mantener Windows." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$toolCards</UniformGrid>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- PROGRAMAS -->
+        <Grid x:Name="page_Apps" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Programas" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Se instalan con winget, el instalador oficial de Microsoft, desde la fuente oficial de cada programa. Sin publicidad ni extras." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,0,10">$appSections</StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- MI EQUIPO -->
+        <Grid x:Name="page_Hw" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Mi equipo" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Diagn&#243;stico r&#225;pido. Verde: bien. Naranja: se puede mejorar a mano. Esta p&#225;gina no cambia nada." Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$hwCards</UniformGrid>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- ACTIVIDAD -->
+        <Grid x:Name="page_Log" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Actividad" Style="{StaticResource PageTitle}"/>
+            <TextBlock x:Name="logPath" Text="" Style="{StaticResource PageSub}"/>
+          </StackPanel>
+          <Border Grid.Row="1" Background="#0F0E15" BorderBrush="#262236" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,12,12">
+            <TextBox x:Name="txtLog" IsReadOnly="True" Background="Transparent" Foreground="#D8B4FE" BorderThickness="0"
+                     FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- ===== Barra inferior ===== -->
+      <Border Grid.Row="2" Background="#0F0E15" BorderBrush="#1C1928" BorderThickness="0,1,0,0" Padding="32,14">
+        <DockPanel LastChildFill="True">
+          <StackPanel x:Name="bar_Tweaks" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="btnSelRec" Content="Recomendado"/>
+            <Button x:Name="btnSelNone" Content="Ninguno"/>
+            <Button x:Name="btnUndo" Content="Deshacer marcados"/>
+            <Button x:Name="btnApply" Content="Aplicar" Style="{StaticResource Primary}" Margin="0"/>
+          </StackPanel>
+          <StackPanel x:Name="bar_Prefs" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="btnExplorer" Content="Reiniciar Explorador" Margin="0"/>
+          </StackPanel>
+          <StackPanel x:Name="bar_Apps" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="btnUpgrade" Content="Actualizar todo"/>
+            <Button x:Name="btnInstall" Content="Instalar marcados" Style="{StaticResource Primary}" Margin="0"/>
+          </StackPanel>
+          <StackPanel x:Name="bar_Startup" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="btnTaskMgr" Content="Abrir Administrador de tareas"/>
+            <Button x:Name="btnStartupRefresh" Content="Actualizar lista" Margin="0"/>
+          </StackPanel>
+          <StackPanel x:Name="bar_Hw" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+            <Button x:Name="btnHwRefresh" Content="Volver a revisar" Margin="0"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Ellipse Width="7" Height="7" Fill="#A855F7" Margin="0,0,10,0"/>
+            <TextBlock x:Name="txtStatus" Text="Listo" Foreground="#8B84A3" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
   </Grid>
 </Window>
 "@
 
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $sync.Window = [Windows.Markup.XamlReader]::Load($reader)
-$sync.Log = $sync.Window.FindName('txtLog')
+$W = $sync.Window
+$sync.Log    = $W.FindName('txtLog')
+$sync.Status = $W.FindName('txtStatus')
+$W.FindName('logPath').Text = "Todo lo que hace $AppName queda guardado en: $logFile"
+
+# ---------- Tarjetas: resaltar al marcar y clic en toda la tarjeta ----------
+function Set-CardState($chk) {
+    $card = $sync.Window.FindName("card_$($chk.Tag)")
+    if ($card) { $card.BorderBrush = if ($chk.IsChecked) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' } }
+}
+function Add-CardBehavior($chk, [switch]$IsPref) {
+    $chk.Add_Checked({ Set-CardState $this })
+    $chk.Add_Unchecked({ Set-CardState $this })
+    $card = $sync.Window.FindName("card_$($chk.Tag)")
+    if ($IsPref) {
+        $card.Add_MouseLeftButtonUp({
+            $c = $sync.Window.FindName("pref_$($this.Tag.Substring(2))")
+            $c.IsChecked = -not $c.IsChecked
+            Invoke-Pref $c
+        })
+    } else {
+        $card.Add_MouseLeftButtonUp({
+            $c = $sync.Prefix[$this.Tag]
+            $c.IsChecked = -not $c.IsChecked
+        })
+    }
+}
+$sync.Prefix = @{}
+
 $sync.Checks = @{}
-foreach ($t in $Tweaks) { $sync.Checks[$t.Id] = $sync.Window.FindName("chk_$($t.Id)") }
-$btnApply = $sync.Window.FindName('btnApply')
-$btnRec   = $sync.Window.FindName('btnRec')
-$btnNone  = $sync.Window.FindName('btnNone')
-$btnHw    = $sync.Window.FindName('btnHw')
+foreach ($t in $Tweaks) {
+    $c = $W.FindName("chk_$($t.Id)")
+    $sync.Checks[$t.Id] = $c
+    $sync.Prefix["t_$($t.Id)"] = $c
+    Add-CardBehavior $c
+    [void]$sync.Search.Add(@{ El = $W.FindName("card_t_$($t.Id)"); Text = "$($t.Name) $([System.Net.WebUtility]::HtmlDecode($t.Title)) $([System.Net.WebUtility]::HtmlDecode($t.Desc))".ToLower() })
+}
 
-$btnRec.Add_Click({  foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = [bool]$t.Rec } })
-$btnNone.Add_Click({ foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false } })
-$btnHw.Add_Click({ Test-Hardware })
+function Invoke-Pref($c) {
+    $entry = $sync.Prefs[$c.Tag]
+    $on = [bool]$c.IsChecked
+    try {
+        & $entry.Def.Set $on
+        $estado = if ($on) { 'ACTIVADO' } else { 'DESACTIVADO' }
+        Write-Log ">> $([System.Net.WebUtility]::HtmlDecode($entry.Def.Title)): $estado"
+        if ($entry.Def.Explorer) { Write-Log "   (se ve tras 'Reiniciar Explorador' o al reiniciar el PC)" }
+    } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+}
+$sync.Prefs = @{}
+foreach ($p in $Prefs) {
+    $c = $W.FindName("pref_$($p.Id)")
+    $sync.Prefs["p_$($p.Id)"] = @{ Def = $p; Ctl = $c }
+    try { $c.IsChecked = [bool](& $p.Get) } catch { $c.IsChecked = $false }
+    Set-CardState $c
+    Add-CardBehavior $c -IsPref
+    $c.Add_Click({ Invoke-Pref $this })
+    [void]$sync.Search.Add(@{ El = $W.FindName("card_p_$($p.Id)"); Text = "$([System.Net.WebUtility]::HtmlDecode($p.Title)) $([System.Net.WebUtility]::HtmlDecode($p.Desc))".ToLower() })
+}
 
-$btnApply.Add_Click({
+$sync.AppChecks = @{}
+foreach ($a in $Apps) {
+    $c = $W.FindName("app_$($a.Key.Substring(2))")
+    $sync.AppChecks[$a.Key] = $c
+    $sync.Prefix[$a.Key] = $c
+    Add-CardBehavior $c
+    [void]$sync.Search.Add(@{ El = $W.FindName("card_$($a.Key)"); Text = "$($a.Name) $($a.Cat) $($a.Id)".ToLower() })
+}
+
+# ---------- Navegacion ----------
+$sync.PageNames = 'Home','Tweaks','Prefs','Startup','Apps','Tools','Hw','Log'
+function Set-Page($name) {
+    foreach ($p in $sync.PageNames) {
+        $sync.Window.FindName("page_$p").Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' }
+        $bar = $sync.Window.FindName("bar_$p")
+        if ($bar) { $bar.Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
+    }
+    $sync.Window.FindName("nav_$name").IsChecked = $true
+    if ($name -eq 'Hw' -and -not $sync.HwLoaded) { Update-Hardware }
+    if ($name -eq 'Startup' -and -not $sync.StartupLoaded) { Update-Startup }
+}
+
+# ---------- Arranque ----------
+$sync.StartupSearch = New-Object System.Collections.ArrayList
+function Invoke-StartupToggle($chk) {
+    $en = $sync.Startup[[int]$chk.Tag]
+    $on = [bool]$chk.IsChecked
+    Set-StartupEntry $en $on
+    $estado = if ($on) { 'ACTIVADO' } else { 'DESACTIVADO' }
+    Write-Log ">> Arranque de '$($en.Name)': $estado"
+    $chk.Parent.Parent.BorderBrush = if ($on) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' }
+}
+function Update-Startup {
+    $grid = $sync.Window.FindName('startupGrid')
+    $grid.Children.Clear()
+    $sync.StartupSearch.Clear()
+    $sync.Startup = @(Get-StartupEntries)
+    $ns = 'xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
+    for ($n = 0; $n -lt $sync.Startup.Count; $n++) {
+        $e = $sync.Startup[$n]
+        $hint = ($StartupHints | Where-Object { $e.Name -match $_.Rx -or $e.Cmd -match $_.Rx } | Select-Object -First 1).Hint
+        $exe = if ($e.Cmd -match '"([^"]+)"') { $Matches[1] } else { ($e.Cmd -split ' ')[0] }
+        if (-not $hint) { $hint = [System.Security.SecurityElement]::Escape($exe) }
+        $title = [System.Security.SecurityElement]::Escape($e.Name)
+        $x = "<Border $ns Style=`"{DynamicResource Card}`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"Auto`"/><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions>" +
+             "<Border Style=`"{DynamicResource Bubble}`"><TextBlock Text=`"&#x$($I.Rocket);`" Style=`"{DynamicResource Icon}`"/></Border>" +
+             "<StackPanel Grid.Column=`"1`" Margin=`"14,0,12,0`" VerticalAlignment=`"Center`"><TextBlock Text=`"$title`" Style=`"{DynamicResource CardTitle}`" TextTrimming=`"CharacterEllipsis`"/><TextBlock Text=`"$hint`" Style=`"{DynamicResource CardDesc}`"/></StackPanel>" +
+             "<CheckBox Grid.Column=`"2`" Tag=`"$n`" Style=`"{DynamicResource Switch}`" VerticalAlignment=`"Center`"/></Grid></Border>"
+        $card = [Windows.Markup.XamlReader]::Parse($x)
+        $chk = $card.Child.Children[2]
+        $chk.IsChecked = $e.Enabled
+        $card.BorderBrush = if ($e.Enabled) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' }
+        $chk.Add_Click({ Invoke-StartupToggle $this })
+        $card.Add_MouseLeftButtonUp({ $c = $this.Child.Children[2]; $c.IsChecked = -not $c.IsChecked; Invoke-StartupToggle $c })
+        [void]$grid.Children.Add($card)
+        [void]$sync.StartupSearch.Add(@{ El = $card; Text = "$($e.Name) $($e.Cmd) arranque inicio".ToLower() })
+    }
+    $act = @($sync.Startup | Where-Object Enabled).Count
+    $sync.Status.Text = "$act de $($sync.Startup.Count) programas arrancan con Windows"
+    $sync.StartupLoaded = $true
+}
+foreach ($p in $sync.PageNames) { $W.FindName("nav_$p").Add_Checked({ Set-Page $this.Tag }) }
+
+# ---------- Diagnostico ----------
+function Set-Dot($el, $state) {
+    $el.Fill = switch ($state) { 'ok' { Get-Brush $Pal.Ok } 'warn' { Get-Brush $Pal.Warn } default { Get-Brush $Pal.Info } }
+}
+function Update-Hardware {
+    $sync.Status.Text = 'Revisando el equipo...'; Update-UI
+    $h = Get-HwInfo
+    $sync.Hw = $h
+    foreach ($k in $h.Keys) {
+        $val  = [System.Net.WebUtility]::HtmlDecode("$($h[$k].Val)")
+        $hint = [System.Net.WebUtility]::HtmlDecode("$($h[$k].Hint)")
+        $v = $sync.Window.FindName("hwval_$k"); if ($v) { $v.Text = $val }
+        $t = $sync.Window.FindName("hwhint_$k"); if ($t) { $t.Text = $hint }
+        $d = $sync.Window.FindName("hwdot_$k"); if ($d) { Set-Dot $d $h[$k].State }
+        $sv = $sync.Window.FindName("sval_$k"); if ($sv) { $sv.Text = $val }
+        $sd = $sync.Window.FindName("sdot_$k"); if ($sd) { Set-Dot $sd $h[$k].State }
+    }
+    $warns = @($h.Keys | Where-Object { $h[$_].State -eq 'warn' })
+    $sync.Window.FindName('homeHint').Text = switch ($warns.Count) {
+        0       { 'Todo en orden.' }
+        1       { "Hay 1 cosa que se puede mejorar: mira 'Mi equipo'." }
+        default { "Hay $_ cosas que se pueden mejorar: mira 'Mi equipo'." }
+    }
+    $sync.HwLoaded = $true
+    $sync.Status.Text = 'Listo'
+}
+
+# ---------- Buscador ----------
+$W.FindName('txtSearch').Add_TextChanged({
+    $q = $this.Text.Trim().ToLower()
+    $sync.Window.FindName('searchHint').Visibility = if ($q) { 'Collapsed' } else { 'Visible' }
+    foreach ($s in @($sync.Search) + @($sync.StartupSearch)) { $s.El.Visibility = if (-not $q -or $s.Text.Contains($q)) { 'Visible' } else { 'Collapsed' } }
+    if ($q -and $sync.Window.FindName('page_Home').Visibility -eq 'Visible') { Set-Page 'Tweaks' }
+})
+
+# ---------- Perfiles ----------
+foreach ($pr in $Profiles) {
+    $W.FindName("prof_$($pr.Id)").Add_Click({
+        $prof = $Profiles | Where-Object Id -eq $this.Tag
+        foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = ($prof.Ids -contains $t.Id) }
+        Write-Log "Perfil '$($prof.Title)': $($prof.Ids.Count) ajustes marcados. Revisa y pulsa Aplicar."
+        Set-Page 'Tweaks'
+    })
+}
+
+# ---------- Bloqueo mientras trabaja ----------
+$sync.Buttons = @('btnApply','btnUndo','btnSelRec','btnSelNone','btnExplorer','btnInstall','btnUpgrade','btnHwRefresh') | ForEach-Object { $W.FindName($_) }
+function Set-Busy([bool]$busy) {
+    foreach ($b in $sync.Buttons) { $b.IsEnabled = -not $busy }
+    $sync.Window.Cursor = if ($busy) { [System.Windows.Input.Cursors]::Wait } else { $null }
+    Update-UI
+}
+
+# ---------- Optimizar ----------
+$W.FindName('btnSelRec').Add_Click({  foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = [bool]$t.Rec } })
+$W.FindName('btnSelNone').Add_Click({ foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false } })
+
+$W.FindName('btnApply').Add_Click({
     $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked })
-    if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado nada.', 'Optimizar Windows') | Out-Null; return }
-    $r = [System.Windows.MessageBox]::Show("Se van a aplicar $($sel.Count) ajustes. Continuar?", 'Optimizar Windows', 'YesNo', 'Question')
+    if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun ajuste.', $AppName) | Out-Null; return }
+    $r = [System.Windows.MessageBox]::Show("Se van a aplicar $($sel.Count) ajustes. Continuar?", $AppName, 'YesNo', 'Question')
     if ($r -ne 'Yes') { return }
-
-    foreach ($b in $btnApply, $btnRec, $btnNone, $btnHw) { $b.IsEnabled = $false }
-    $sync.Window.Cursor = [System.Windows.Input.Cursors]::Wait
-    Write-Log "=== APLICANDO ($(Get-Date -Format 'dd/MM/yyyy HH:mm')) ==="
-
+    Set-Busy $true
+    $sync.RestoreOk = $true
+    Write-Log "=== APLICANDO $($sel.Count) AJUSTES ($(Get-Date -Format 'dd/MM/yyyy HH:mm')) ==="
     foreach ($t in $sel) {
         Write-Log ">> $($t.Name)"
         try { & $t.Run | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
         if (-not $sync.RestoreOk) { Write-Log "Cancelado: no hay punto de restauracion."; break }
     }
-
-    $sync.Window.Cursor = $null
-    foreach ($b in $btnApply, $btnRec, $btnNone, $btnHw) { $b.IsEnabled = $true }
-    if (-not $sync.RestoreOk) { $sync.RestoreOk = $true; return }
-
-    Write-Log "=== TERMINADO. Registro guardado en: $logFile ==="
-    Test-Hardware
-    $r = [System.Windows.MessageBox]::Show("Listo. Hay que reiniciar para aplicar todos los cambios.`n`nReiniciar ahora?", 'Optimizar Windows', 'YesNo', 'Information')
+    Set-Busy $false
+    if (-not $sync.RestoreOk) { return }
+    Write-Log "=== TERMINADO ==="
+    $sync.HwLoaded = $false
+    $r = [System.Windows.MessageBox]::Show("Listo. Reinicia el PC para aplicar todos los cambios.`n`nReiniciar ahora?", $AppName, 'YesNo', 'Information')
     if ($r -eq 'Yes') { Restart-Computer -Force }
 })
 
-Write-Log "Listo. Las opciones recomendadas ya estan marcadas."
-Write-Log "Si algo va mal: Windows > 'Recuperacion' > 'Abrir Restaurar sistema' > 'Antes de Optimizar-Windows'."
-$sync.Window.ShowDialog() | Out-Null
+$W.FindName('btnUndo').Add_Click({
+    $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked })
+    if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('Marca los ajustes que quieres deshacer.', $AppName) | Out-Null; return }
+    $r = [System.Windows.MessageBox]::Show("Se van a deshacer $($sel.Count) ajustes. Continuar?", $AppName, 'YesNo', 'Question')
+    if ($r -ne 'Yes') { return }
+    Set-Busy $true
+    Write-Log "=== DESHACIENDO $($sel.Count) AJUSTES ==="
+    foreach ($t in $sel) {
+        Write-Log "<< $($t.Name)"
+        try { & $t.Undo | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+    }
+    Set-Busy $false
+    Write-Log "=== DESHECHO. Reinicia el PC para que se aplique todo. ==="
+})
+
+# ---------- Preferencias ----------
+$W.FindName('btnExplorer').Add_Click({
+    Write-Log ">> Reiniciando el Explorador de Windows..."
+    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 1500
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Write-Log "   [OK] Explorador reiniciado"
+})
+
+# ---------- Programas ----------
+$W.FindName('btnInstall').Add_Click({
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { [System.Windows.MessageBox]::Show('winget no esta disponible. Instala "Instalador de aplicacion" desde Microsoft Store.', $AppName) | Out-Null; return }
+    $sel = @($Apps | Where-Object { $sync.AppChecks[$_.Key].IsChecked })
+    if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun programa.', $AppName) | Out-Null; return }
+    Set-Busy $true
+    Write-Log "=== INSTALANDO $($sel.Count) PROGRAMAS (puede tardar) ==="
+    foreach ($a in $sel) {
+        Write-Log ">> $($a.Name)..."
+        & winget install --id $a.Id -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+        switch ($LASTEXITCODE) {
+            0           { Write-Log "   [OK] $($a.Name) instalado" }
+            -1978335189 { Write-Log "   [--] $($a.Name) ya estaba instalado y al dia" }
+            default     { Write-Log "   [!!] $($a.Name): winget devolvio $LASTEXITCODE" }
+        }
+        $sync.AppChecks[$a.Key].IsChecked = $false
+    }
+    Set-Busy $false
+    Write-Log "=== INSTALACION TERMINADA ==="
+})
+
+$W.FindName('btnUpgrade').Add_Click({
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return }
+    $r = [System.Windows.MessageBox]::Show('Se actualizaran todos los programas que winget sepa actualizar. Puede tardar varios minutos. Continuar?', $AppName, 'YesNo', 'Question')
+    if ($r -ne 'Yes') { return }
+    Set-Busy $true
+    Write-Log "=== ACTUALIZANDO PROGRAMAS (puede tardar) ==="
+    & winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+    Write-Log "   Terminado (codigo $LASTEXITCODE)"
+    Set-Busy $false
+})
+
+# ---------- Mi equipo ----------
+$W.FindName('btnHwRefresh').Add_Click({ Update-Hardware })
+
+# ---------- Arranque ----------
+$W.FindName('btnStartupRefresh').Add_Click({ Update-Startup; Write-Log "Lista de arranque actualizada" })
+$W.FindName('btnTaskMgr').Add_Click({ Start-Process taskmgr.exe -ArgumentList '/0 /startup' })
+
+# ---------- Herramientas ----------
+foreach ($tl in $Tools) {
+    $W.FindName("tool_$($tl.Id)").Add_Click({
+        $tool = $Tools | Where-Object Id -eq $this.Tag
+        $this.IsEnabled = $false
+        Set-Busy $true
+        Write-Log ">> $([System.Net.WebUtility]::HtmlDecode($tool.Title))"
+        try { & $tool.Run } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+        Set-Busy $false
+        $this.IsEnabled = $true
+    })
+}
+
+# ---------- Arranque ----------
+foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = [bool]$t.Rec }
+Set-Page 'Home'
+$W.Add_ContentRendered({ Update-Hardware })
+Write-Log "$AppName v$AppVersion listo."
+Write-Log "Si algo va mal: Windows > 'Recuperacion' > 'Abrir Restaurar sistema' > 'Antes de PKTools'."
+$W.ShowDialog() | Out-Null
 
 }
