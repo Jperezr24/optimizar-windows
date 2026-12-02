@@ -69,12 +69,27 @@ Test-Step 'prefs.json' {
     "($($ids.Count) preferencias)"
 }
 Test-Step 'apps.json' {
+    $cats = 'Navegadores','Juegos','Comunicacion','Multimedia','Utilidades','Hardware','Programacion','Productividad'
     foreach ($a in $cfg['apps']) {
-        Assert-Fields $a 'Category','Name','Id','Match' "programa $($a.Name)"
+        Assert-Fields $a 'Category','Name','Id','Match','Url' "programa $($a.Name)"
+        if ($a.Category -notin $cats) { throw "programa $($a.Name): categoria '$($a.Category)' no existe" }
         try { [void][regex]::new($a.Match) } catch { throw "programa $($a.Name): Match no es una expresion valida" }
     }
     Assert-Unique ($cfg['apps'] | ForEach-Object Id) 'Ids de winget'
     "($(@($cfg['apps']).Count) programas)"
+}
+Test-Step 'Iconos de los programas (icons/*.png, 64x64)' {
+    Add-Type -AssemblyName System.Drawing
+    $con = 0
+    foreach ($a in $cfg['apps']) {
+        $f = Join-Path $root ('icons\' + ($a.Id -replace '[^A-Za-z0-9.\-]', '_') + '.png')
+        if ($a.NoIcon) { if (Test-Path $f) { throw "$($a.Name) tiene NoIcon pero hay un icono" }; continue }
+        if (-not (Test-Path $f)) { throw "Falta el icono de $($a.Name): ejecuta .\tools\Update-Icons.ps1" }
+        $img = [System.Drawing.Image]::FromFile($f)
+        try { if ($img.Width -ne 64 -or $img.Height -ne 64) { throw "El icono de $($a.Name) mide $($img.Width)x$($img.Height)" } } finally { $img.Dispose() }
+        $con++
+    }
+    "($con iconos)"
 }
 Test-Step 'profiles.json usa ajustes que existen' {
     $tids = $cfg['tweaks'] | ForEach-Object Id

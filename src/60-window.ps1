@@ -1,12 +1,20 @@
 # ============================================================
 #  XAML - generadores de tarjetas
 # ============================================================
-function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [string]$ctlName, [string]$ctlStyle, [string]$badgeText = 'APLICADO') {
+function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [string]$ctlName, [string]$ctlStyle, [string]$badgeText = 'APLICADO', [switch]$Logo) {
+    # Con -Logo el circulo lleva una imagen (el logo del programa) y el icono de categoria
+    # oculto debajo, que se muestra si el logo no se puede cargar
+    $bubble = if ($Logo) {
+        "<Border Style=`"{StaticResource Bubble}`"><Grid><TextBlock x:Name=`"glyph_$name`" Text=`"&#x$icon;`" Style=`"{StaticResource Icon}`" Visibility=`"Collapsed`"/>" +
+        "<Image x:Name=`"img_$name`" Width=`"26`" Height=`"26`" RenderOptions.BitmapScalingMode=`"HighQuality`"/></Grid></Border>"
+    } else {
+        "<Border Style=`"{StaticResource Bubble}`"><TextBlock Text=`"&#x$icon;`" Style=`"{StaticResource Icon}`"/></Border>"
+    }
 @"
 <Border x:Name="card_$name" Style="{StaticResource Card}" Tag="$name">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Border Style="{StaticResource Bubble}"><TextBlock Text="&#x$icon;" Style="{StaticResource Icon}"/></Border>
+    $bubble
     <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
       <StackPanel Orientation="Horizontal">
         <TextBlock Text="$title" Style="{StaticResource CardTitle}"/>
@@ -31,7 +39,7 @@ $appIdx = 0
 $appSections = ($Apps | Group-Object Cat | ForEach-Object {
     $cards = ($_.Group | ForEach-Object {
         $_ | Add-Member -NotePropertyName Key -NotePropertyValue "a_$appIdx" -Force
-        New-Card "a_$appIdx" $I.Apps $_.Name $_.Id "app_$appIdx" 'Round' 'INSTALADO'
+        New-Card "a_$appIdx" $CatIcon[$_.Cat] $_.Name $_.Id "app_$appIdx" 'Round' 'INSTALADO' -Logo
         $appIdx++
     }) -join ''
     $cat = $_.Name -replace 'Programacion', 'Programaci&#243;n' -replace 'Comunicacion', 'Comunicaci&#243;n'

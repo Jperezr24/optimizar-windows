@@ -38,7 +38,7 @@ if (-not $SinPruebas) {
 
 # 2) Archivos que forman el repositorio
 $include = 'Optimizar-Windows.ps1', 'Optimizar-Windows.bat', 'README.md', 'LEEME.txt', 'build.ps1',
-           'src\*.ps1', 'config\*.json', 'tests\*.ps1', 'tools\*.ps1', '.github\workflows\*.yml'
+           'src\*.ps1', 'config\*.json', 'tests\*.ps1', 'tools\*.ps1', '.github\workflows\*.yml', 'icons\*.png'
 $files = @(foreach ($pat in $include) { Get-ChildItem (Join-Path $root $pat) -File -ErrorAction SilentlyContinue })
 
 function Invoke-GhJson {

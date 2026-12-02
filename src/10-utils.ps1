@@ -75,4 +75,13 @@ $I = @{ Home='E80F'; Tune='E9E9'; Toggle='E713'; Apps='E896'; Pc='E770'; Log='E8
         Restore='E777'; Trash='E74D'; Lock='E72E'; Bolt='E945'; Game='E7FC'; Power='E7E8'
         Globe='E774'; Eye='E890'; Color='E790'; Mouse='E962'; Keyboard='E765'; Clock='E823'
         Search='E721'; Disk='EDA2'; Warn='E7BA'; Window='E737'; Star='E734'; Cpu='E950'; Ram='EEA1'; Monitor='E7F4'
-        Rocket='E768'; Repair='E90F'; Photo='EB9F'; Save='E74E'; Undo='E7A7'; Shield='EA18'; Refresh='E72C' }
+        Rocket='E768'; Repair='E90F'; Photo='EB9F'; Save='E74E'; Undo='E7A7'; Shield='EA18'; Refresh='E72C'
+        Code='E943'; Chat='E8BD'; Video='E714'; Doc='E8A5' }
+
+# Icono de cada categoria de programas (se ve si el logo no se puede cargar)
+$CatIcon = @{ Navegadores = $I.Globe; Juegos = $I.Game; Comunicacion = $I.Chat; Multimedia = $I.Video
+              Utilidades = $I.Repair; Hardware = $I.Cpu; Programacion = $I.Code; Productividad = $I.Doc }
+
+# Logos de los programas: carpeta icons/ junto al script, o la del repositorio en GitHub
+$IconBase = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/icons/'
+function Get-IconName([string]$id) { ($id -replace '[^A-Za-z0-9.\-]', '_') + '.png' }

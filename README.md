@@ -27,6 +27,10 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.5
+- **73 programas** (antes 44): Battle.net, Playnite, Heroic, Prism Launcher, Parsec, GPU-Z, CrystalDiskMark, OCCT, FanControl, DDU, GitHub Desktop, Visual Studio, IntelliJ, PyCharm, DBeaver, Bruno, Oh My Posh, Flow Launcher, LocalSend, NanaZip, Ditto, Greenshot, KeePassXC, WizTree, ImageGlass, MPC-HC, Kdenlive, Paint.NET y Blender
+- **Logos oficiales** de cada programa en su tarjeta (y el icono de su categoría si no hay internet)
+
 ### Novedades 2.4
 - Código reorganizado: ajustes, preferencias y programas en **archivos JSON** (`config/`), código dividido en `src/` y compilado con `build.ps1`
 - **Pruebas automáticas** en GitHub en cada subida
@@ -94,7 +98,11 @@ config/     Datos: ajustes, preferencias, programas, perfiles, funciones de Wind
 build.ps1   Une src/ y config/ en Optimizar-Windows.ps1 (el archivo que se publica)
 tests/      Pruebas (las ejecuta GitHub Actions en cada subida)
 tools/      Publish-GitHub.ps1: compila, prueba y sube en un solo commit
+            Update-Icons.ps1: descarga el logo oficial de los programas nuevos
+icons/      Logos de los programas (PNG 64x64)
 ```
+
+Para añadir un programa: una línea en `config/apps.json` (con su `Url` oficial) y `.\tools\Update-Icons.ps1`. Si la web no da un buen icono, se puede poner a mano con `IconUrl`; `IconBackground` pone un fondo de color a los logos oscuros y `NoIcon` usa el icono de su categoría.
 
 `Optimizar-Windows.ps1` se genera: **no se edita a mano**. Tras cambiar algo:
 

@@ -72,8 +72,37 @@ function Set-Page($name) {
     $sync.Window.FindName("nav_$name").IsChecked = $true
     if ($name -eq 'Hw' -and -not $sync.HwLoaded) { Update-Hardware }
     if ($name -eq 'Startup' -and -not $sync.StartupLoaded) { Update-Startup }
+    if ($name -eq 'Apps' -and -not $sync.IconsLoaded) { Show-AppIcons }
     if ($name -eq 'Apps' -and -not $sync.AppsLoaded -and -not $sync.JobRunning) { Update-AppState }
     if ($name -eq 'Features' -and -not $sync.FeatLoaded -and -not $sync.JobRunning) { Update-FeatState }
+}
+
+# ---------- Logos de los programas ----------
+# Se cargan al abrir Programas por primera vez. Si un logo no carga (sin internet, o no existe),
+# se ve el icono de su categoria. La descarga es asincrona: la ventana no se para.
+$sync.IconGlyph = @{}
+function Show-AppIcons {
+    $sync.IconsLoaded = $true
+    $localDir = if ($LocalScript) { Join-Path (Split-Path $LocalScript -Parent) 'icons' } else { $null }
+    foreach ($a in $Apps) {
+        $img   = $sync.Window.FindName("img_$($a.Key)")
+        $glyph = $sync.Window.FindName("glyph_$($a.Key)")
+        if (-not $img) { continue }
+        $file  = Get-IconName $a.Id
+        $local = if ($localDir) { Join-Path $localDir $file } else { $null }
+        try {
+            $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+            $bmp.BeginInit()
+            if ($local -and (Test-Path $local)) { $bmp.UriSource = [uri]$local; $bmp.CacheOption = 'OnLoad' }
+            else { $bmp.UriSource = [uri]($IconBase + [uri]::EscapeDataString($file)) }
+            $bmp.DecodePixelWidth = 64
+            $bmp.EndInit()
+            $sync.IconGlyph[$bmp] = $glyph
+            $bmp.Add_DownloadFailed({ $g = $sync.IconGlyph[$this]; if ($g) { $g.Visibility = 'Visible' } })
+            $bmp.Add_DecodeFailed({ $g = $sync.IconGlyph[$this]; if ($g) { $g.Visibility = 'Visible' } })
+            $img.Source = $bmp
+        } catch { $glyph.Visibility = 'Visible' }
+    }
 }
 
 # ---------- Arranque ----------
