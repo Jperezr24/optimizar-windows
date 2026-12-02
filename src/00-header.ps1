@@ -19,8 +19,9 @@
 #  ESTE ARCHIVO SE GENERA CON build.ps1: no lo edites a mano.
 #  El codigo esta en /src y los datos en /config.
 # ============================================================
+# Sin [ValidateSet]: con "irm | iex" el parametro se crea vacio y ValidateSet lo rechazaria.
+# El perfil se comprueba a mano justo debajo.
 param(
-    [ValidateSet('Gaming', 'Privacidad', 'Limpieza', 'Completo')]
     [string]$Perfil,
     [string]$Config,
     [switch]$Reiniciar
@@ -29,7 +30,12 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.4'
+$AppVersion = '2.4.1'
+$PerfilesValidos = 'Gaming', 'Privacidad', 'Limpieza', 'Completo'
+if ($Perfil -and ($PerfilesValidos -notcontains $Perfil)) {
+    Write-Host "Perfil no valido: '$Perfil'. Usa uno de estos: $($PerfilesValidos -join ', ')" -ForegroundColor Red
+    return
+}
 $ScriptUrl  = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
 $RepoUrl    = 'https://github.com/Jperezr24/optimizar-windows'
 $LocalScript = $PSCommandPath

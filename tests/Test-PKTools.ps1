@@ -113,6 +113,16 @@ Test-Step 'La ventana se construye entera (modo prueba)' {
     if ($out -notmatch 'SMOKE OK') { throw "No llego a construir la ventana:`n$out" }
     '(' + ([regex]::Match($out, 'SMOKE OK: ventana construida \((.*)\)').Groups[1].Value) + ')'
 }
+Test-Step 'Arranca con "irm | iex" (como lo usa la gente)' {
+    $env:PKTOOLS_SMOKETEST = '1'
+    try { $out = & powershell -NoProfile -STA -Command "Get-Content -LiteralPath '$copy' -Raw | Invoke-Expression" 2>&1 | Out-String }
+    finally { Remove-Item Env:\PKTOOLS_SMOKETEST }
+    if ($out -notmatch 'SMOKE OK') { throw "Con iex no arranca:`n$out" }
+}
+Test-Step 'Rechaza un perfil inventado' {
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $copy -Perfil Turbo 2>&1 | Out-String
+    if ($out -notmatch 'Perfil no valido') { throw "No lo rechazo:`n$out" }
+}
 Test-Step 'Modo automatico con una configuracion vacia no cambia nada' {
     $empty = Join-Path $tmpDir 'vacia.pktools.json'
     '{ "Ajustes": [], "Preferencias": {}, "Programas": [] }' | Set-Content $empty -Encoding ASCII
