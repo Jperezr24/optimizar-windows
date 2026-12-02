@@ -30,7 +30,7 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.5'
+$AppVersion = '2.5.1'
 $PerfilesValidos = 'Gaming', 'Privacidad', 'Limpieza', 'Completo'
 if ($Perfil -and ($PerfilesValidos -notcontains $Perfil)) {
     Write-Host "Perfil no valido: '$Perfil'. Usa uno de estos: $($PerfilesValidos -join ', ')" -ForegroundColor Red
@@ -174,6 +174,7 @@ $PKData['apps'] = @'
   {"Category": "Navegadores", "Name": "Brave", "Id": "Brave.Brave", "Match": "^Brave", "Url": "https://brave.com/"},
   {"Category": "Navegadores", "Name": "Firefox", "Id": "Mozilla.Firefox", "Match": "Mozilla Firefox", "Url": "https://www.mozilla.org/firefox/"},
   {"Category": "Navegadores", "Name": "Google Chrome", "Id": "Google.Chrome", "Match": "Google Chrome", "Url": "https://www.google.com/chrome/"},
+  {"Category": "Navegadores", "Name": "Helium", "Id": "ImputNet.Helium", "Match": "^Helium", "Url": "https://helium.computer/"},
   {"Category": "Navegadores", "Name": "Opera GX", "Id": "Opera.OperaGX", "Match": "Opera GX", "Url": "https://www.opera.com/gx"},
   {"Category": "Navegadores", "Name": "Vivaldi", "Id": "Vivaldi.Vivaldi", "Match": "^Vivaldi", "Url": "https://vivaldi.com/"},
   {"Category": "Juegos", "Name": "Battle.net", "Id": "Blizzard.BattleNet", "Match": "^Battle\\.net", "Url": "https://www.blizzard.com/apps/battle.net/desktop"},

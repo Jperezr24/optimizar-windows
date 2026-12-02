@@ -28,7 +28,7 @@ Pide permisos de administrador solo.
 \* En portátiles se saltan automáticamente.
 
 ### Novedades 2.5
-- **73 programas** (antes 44): Battle.net, Playnite, Heroic, Prism Launcher, Parsec, GPU-Z, CrystalDiskMark, OCCT, FanControl, DDU, GitHub Desktop, Visual Studio, IntelliJ, PyCharm, DBeaver, Bruno, Oh My Posh, Flow Launcher, LocalSend, NanaZip, Ditto, Greenshot, KeePassXC, WizTree, ImageGlass, MPC-HC, Kdenlive, Paint.NET y Blender
+- **74 programas** (antes 44): ahora también el navegador **Helium**: Battle.net, Playnite, Heroic, Prism Launcher, Parsec, GPU-Z, CrystalDiskMark, OCCT, FanControl, DDU, GitHub Desktop, Visual Studio, IntelliJ, PyCharm, DBeaver, Bruno, Oh My Posh, Flow Launcher, LocalSend, NanaZip, Ditto, Greenshot, KeePassXC, WizTree, ImageGlass, MPC-HC, Kdenlive, Paint.NET y Blender
 - **Logos oficiales** de cada programa en su tarjeta (y el icono de su categoría si no hay internet)
 
 ### Novedades 2.4
