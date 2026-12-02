@@ -22,8 +22,11 @@ $root = Split-Path $PSScriptRoot -Parent
 $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
 if (-not (Test-Path $gh)) { throw 'GitHub CLI no esta instalado: winget install GitHub.cli' }
-& $gh auth status *> $null
-if ($LASTEXITCODE) { throw 'No hay sesion de GitHub. Ejecuta: gh auth login' }
+$ErrorActionPreference = 'Continue'
+& $gh auth status 2>&1 | Out-Null
+$sesion = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = 'Stop'
+if (-not $sesion) { throw 'No hay sesion de GitHub. Ejecuta: gh auth login' }
 
 # 1) Compilar y probar: si algo falla, no se sube nada
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1')
@@ -70,8 +73,12 @@ else {
 if ($Version) {
     $v = [regex]::Match((Get-Content (Join-Path $root 'Optimizar-Windows.ps1') -Raw), "\`$AppVersion = '([^']+)'").Groups[1].Value
     $tag = "v$v"
-    & $gh api "repos/$Repo/git/ref/tags/$tag" *> $null
-    if ($LASTEXITCODE -eq 0) { Write-Host "La etiqueta $tag ya existe: sube AppVersion en src\00-header.ps1 para sacar otra." -ForegroundColor Yellow }
+    # Que no exista la etiqueta es lo normal (404): que no corte el script
+    $ErrorActionPreference = 'Continue'
+    & $gh api "repos/$Repo/git/ref/tags/$tag" 2>&1 | Out-Null
+    $existe = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = 'Stop'
+    if ($existe) { Write-Host "La etiqueta $tag ya existe: sube AppVersion en src\00-header.ps1 para sacar otra." -ForegroundColor Yellow }
     else {
         [void](Invoke-GhJson POST "repos/$Repo/git/refs" @{ ref = "refs/tags/$tag"; sha = $head })
         Write-Host "Etiqueta $tag creada. Enlace fijo:" -ForegroundColor Green
