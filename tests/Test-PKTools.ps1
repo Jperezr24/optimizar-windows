@@ -1,0 +1,126 @@
+<#
+.SYNOPSIS
+    Pruebas de PKTools. Las ejecuta GitHub Actions en cada subida, y se pueden lanzar a mano:
+        .\tests\Test-PKTools.ps1
+    No cambia nada del PC: solo compila, revisa y abre el programa en "modo prueba".
+#>
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$script:fallos = 0
+function Test-Step {
+    param([string]$Nombre, [scriptblock]$Prueba)
+    try { $r = & $Prueba; Write-Host "  [OK]    $Nombre $r" -ForegroundColor Green }
+    catch { $script:fallos++; Write-Host "  [FALLO] $Nombre`n          $($_.Exception.Message)" -ForegroundColor Red }
+}
+Write-Host "`nPruebas de PKTools`n" -ForegroundColor Magenta
+
+# ---------- 1. Compilacion ----------
+Test-Step 'El archivo publicado esta al dia con /src y /config' {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'build.ps1') -Check | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Optimizar-Windows.ps1 no coincide con lo compilado: ejecuta .\build.ps1' }
+}
+$built = Join-Path $root 'Optimizar-Windows.ps1'
+$code = Get-Content $built -Raw
+Test-Step 'Sin errores de sintaxis' {
+    $errs = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$errs)
+    if ($errs.Count) { throw "$($errs.Count) errores, el primero en la linea $($errs[0].Extent.StartLineNumber): $($errs[0].Message)" }
+}
+Test-Step 'Solo caracteres ASCII (necesario para irm | iex)' {
+    $n = [regex]::Matches($code, '[^\x00-\x7F]').Count
+    if ($n) { throw "$n caracteres no ASCII" }
+}
+
+# ---------- 2. Datos (config/*.json) ----------
+$cfg = @{}
+foreach ($j in Get-ChildItem (Join-Path $root 'config') -Filter *.json) { $cfg[$j.BaseName] = Get-Content $j.FullName -Raw | ConvertFrom-Json }
+$iconKeys = [regex]::Matches((Get-Content (Join-Path $root 'src\10-utils.ps1') -Raw), "(\w+)='E[0-9A-F]{3}'") | ForEach-Object { $_.Groups[1].Value }
+function Assert-Fields($obj, [string[]]$fields, $donde) {
+    foreach ($f in $fields) { if ($null -eq $obj.$f -or "$($obj.$f)" -eq '') { throw "$donde : falta '$f'" } }
+}
+function Assert-Unique($list, $donde) {
+    $dup = $list | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name
+    if ($dup) { throw "$donde repetidos: $($dup -join ', ')" }
+}
+Test-Step 'tweaks.json' {
+    $ids = @()
+    foreach ($t in $cfg['tweaks']) {
+        Assert-Fields $t 'Id','Section','Icon','Name','Title','Description' "ajuste $($t.Id)"
+        if ($t.Section -notin 'Esenciales','Avanzados') { throw "ajuste $($t.Id): Section debe ser Esenciales o Avanzados" }
+        if ($t.Icon -notin $iconKeys) { throw "ajuste $($t.Id): icono '$($t.Icon)' no existe" }
+        if (-not $t.Registry -and -not $t.Script) { throw "ajuste $($t.Id): necesita Registry o Script" }
+        foreach ($r in @($t.Registry)) { if ($r) { Assert-Fields $r 'Path','Name' "ajuste $($t.Id) (registro)"; if ($null -eq $r.Value) { throw "ajuste $($t.Id): un valor de Registry no tiene Value" } } }
+        foreach ($s in 'Script','UndoScript','Test') { if ($t.$s) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($t.$s, [ref]$null, [ref]$e); if ($e.Count) { throw "ajuste $($t.Id): $s tiene errores de sintaxis" } } }
+        $ids += $t.Id
+    }
+    Assert-Unique $ids 'Ids de ajustes'
+    "($($ids.Count) ajustes)"
+}
+Test-Step 'prefs.json' {
+    $ids = @()
+    foreach ($p in $cfg['prefs']) {
+        Assert-Fields $p 'Id','Icon','Title','Description' "preferencia $($p.Id)"
+        if ($p.Icon -notin $iconKeys) { throw "preferencia $($p.Id): icono '$($p.Icon)' no existe" }
+        if (-not $p.Registry) { throw "preferencia $($p.Id): necesita Registry" }
+        foreach ($r in @($p.Registry)) { Assert-Fields $r 'Path','Name' "preferencia $($p.Id) (registro)" }
+        $ids += $p.Id
+    }
+    Assert-Unique $ids 'Ids de preferencias'
+    "($($ids.Count) preferencias)"
+}
+Test-Step 'apps.json' {
+    foreach ($a in $cfg['apps']) {
+        Assert-Fields $a 'Category','Name','Id','Match' "programa $($a.Name)"
+        try { [void][regex]::new($a.Match) } catch { throw "programa $($a.Name): Match no es una expresion valida" }
+    }
+    Assert-Unique ($cfg['apps'] | ForEach-Object Id) 'Ids de winget'
+    "($(@($cfg['apps']).Count) programas)"
+}
+Test-Step 'profiles.json usa ajustes que existen' {
+    $tids = $cfg['tweaks'] | ForEach-Object Id
+    foreach ($p in $cfg['profiles']) {
+        Assert-Fields $p 'Id','Icon','Title','Description','Tweaks' "perfil $($p.Id)"
+        if ($p.Tweaks -is [string]) { if ($p.Tweaks -ne 'Recommended') { throw "perfil $($p.Id): Tweaks debe ser una lista o 'Recommended'" } }
+        else { $bad = @($p.Tweaks | Where-Object { $_ -notin $tids }); if ($bad) { throw "perfil $($p.Id): no existen $($bad -join ', ')" } }
+    }
+}
+Test-Step 'features.json y startup-hints.json' {
+    foreach ($f in $cfg['features']) { Assert-Fields $f 'Id','Icon','Names','Title','Description' "funcion $($f.Id)" }
+    foreach ($h in $cfg['startup-hints']) { Assert-Fields $h 'Match','Hint' 'consejo de arranque'; [void][regex]::new($h.Match) }
+}
+
+# ---------- 3. PSScriptAnalyzer ----------
+if (Get-Module -ListAvailable PSScriptAnalyzer) {
+    Test-Step 'PSScriptAnalyzer (errores graves)' {
+        $res = @(Invoke-ScriptAnalyzer -Path $built -Severity Error)
+        if ($res.Count) { throw (($res | Select-Object -First 10 | ForEach-Object { "linea $($_.Line): [$($_.RuleName)] $($_.Message)" }) -join "`n          ") }
+    }
+} else {
+    Write-Host "  [--]    PSScriptAnalyzer no instalado: se omite (en GitHub si se ejecuta)" -ForegroundColor DarkGray
+}
+
+# ---------- 4. Arrancar el programa sin cambiar nada ----------
+# Copia temporal sin la peticion de administrador, para poder probarlo en cualquier PC
+$tmpDir = Join-Path ([IO.Path]::GetTempPath()) ('pktools-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $tmpDir | Out-Null
+$copy = Join-Path $tmpDir 'pktools.ps1'
+$patched = $code.Replace("if (-not `$isAdmin -or `$PSVersionTable.PSEdition -eq 'Core') {", 'if ($false) {')
+[IO.File]::WriteAllText($copy, $patched, (New-Object System.Text.UTF8Encoding $false))
+
+Test-Step 'La ventana se construye entera (modo prueba)' {
+    $env:PKTOOLS_SMOKETEST = '1'
+    try { $out = & powershell -NoProfile -STA -ExecutionPolicy Bypass -File $copy 2>&1 | Out-String } finally { Remove-Item Env:\PKTOOLS_SMOKETEST }
+    if ($out -notmatch 'SMOKE OK') { throw "No llego a construir la ventana:`n$out" }
+    '(' + ([regex]::Match($out, 'SMOKE OK: ventana construida \((.*)\)').Groups[1].Value) + ')'
+}
+Test-Step 'Modo automatico con una configuracion vacia no cambia nada' {
+    $empty = Join-Path $tmpDir 'vacia.pktools.json'
+    '{ "Ajustes": [], "Preferencias": {}, "Programas": [] }' | Set-Content $empty -Encoding ASCII
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $copy -Config $empty 2>&1 | Out-String
+    if ($out -notmatch 'No se ha cambiado nada') { throw "Respuesta inesperada:`n$out" }
+}
+Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host ''
+if ($script:fallos) { Write-Host "$($script:fallos) prueba(s) fallida(s)." -ForegroundColor Red; exit 1 }
+Write-Host 'Todas las pruebas correctas.' -ForegroundColor Green

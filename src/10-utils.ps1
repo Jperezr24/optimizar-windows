@@ -1,0 +1,78 @@
+# ============================================================
+#  Utilidades
+# ============================================================
+function Update-UI {
+    $sync.Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
+}
+# Write-Log solo encola: un temporizador de la ventana lo muestra. Asi funciona igual
+# desde la ventana que desde el hilo de trabajo en segundo plano.
+function Write-Log {
+    param([string]$msg)
+    if ($sync.Headless) { Write-Host $msg } else { $sync.Queue.Enqueue($msg) }
+    try { Add-Content -Path $logFile -Value $msg -ErrorAction Stop } catch {}
+}
+function Set-Reg {
+    param($path, $name, $value, $type = 'DWord')
+    try {
+        if (-not (Test-Path $path)) { New-Item -Path $path -Force -ErrorAction Stop | Out-Null }
+        Set-ItemProperty -Path $path -Name $name -Value $value -Type $type -ErrorAction Stop
+    } catch {
+        Write-Log "   [!!] No se pudo cambiar $name : $($_.Exception.Message)"
+    }
+}
+function Remove-Reg {
+    param($path, $name)
+    Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue
+}
+function Get-Reg {
+    param($path, $name)
+    try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null }
+}
+function Test-Laptop {
+    [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+}
+function New-RestorePoint {
+    try {
+        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+        Set-Reg $k 'SystemRestorePointCreationFrequency' 0
+        Checkpoint-Computer -Description 'Antes de PKTools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+        Remove-Reg $k 'SystemRestorePointCreationFrequency'
+        Write-Log "   [OK] Punto 'Antes de PKTools' creado"
+    } catch {
+        Write-Log "   [!!] No se pudo crear: $($_.Exception.Message)"
+        if ($sync.Headless) { $sync.RestoreOk = $false; return }
+        $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', $AppName, 'YesNo', 'Warning')
+        if ("$r" -ne 'Yes') { $sync.RestoreOk = $false }
+    }
+}
+function Remove-Apps {
+    param([string[]]$names)
+    foreach ($n in $names) {
+        Get-AppxPackage -AllUsers -Name $n -ErrorAction SilentlyContinue | ForEach-Object {
+            $p = $_
+            try { $p | Remove-AppxPackage -AllUsers -ErrorAction Stop; Write-Log "   [OK] Quitada: $($p.Name)" }
+            catch {
+                try { $p | Remove-AppxPackage -ErrorAction Stop; Write-Log "   [OK] Quitada: $($p.Name)" }
+                catch { Write-Log "   [!!] No se pudo quitar $($p.Name)" }
+            }
+        }
+        Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object DisplayName -like $n | ForEach-Object {
+            try { Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction Stop | Out-Null } catch {}
+        }
+    }
+}
+
+$CDM = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+$ADV = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$AdsKeys = 'SubscribedContent-338388Enabled','SubscribedContent-338389Enabled','SubscribedContent-338393Enabled',
+           'SubscribedContent-353694Enabled','SubscribedContent-353696Enabled','SubscribedContent-310093Enabled',
+           'SubscribedContent-338387Enabled','SystemPaneSuggestionsEnabled','SoftLandingEnabled',
+           'SilentInstalledAppsEnabled','PreInstalledAppsEnabled','OemPreInstalledAppsEnabled','RotatingLockScreenOverlayEnabled'
+
+# Iconos (Segoe Fluent Icons / Segoe MDL2 Assets)
+$I = @{ Home='E80F'; Tune='E9E9'; Toggle='E713'; Apps='E896'; Pc='E770'; Log='E81C'
+        Restore='E777'; Trash='E74D'; Lock='E72E'; Bolt='E945'; Game='E7FC'; Power='E7E8'
+        Globe='E774'; Eye='E890'; Color='E790'; Mouse='E962'; Keyboard='E765'; Clock='E823'
+        Search='E721'; Disk='EDA2'; Warn='E7BA'; Window='E737'; Star='E734'; Cpu='E950'; Ram='EEA1'; Monitor='E7F4'
+        Rocket='E768'; Repair='E90F'; Photo='EB9F'; Save='E74E'; Undo='E7A7'; Shield='EA18'; Refresh='E72C' }

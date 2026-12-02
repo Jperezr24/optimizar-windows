@@ -27,6 +27,11 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.4
+- Código reorganizado: ajustes, preferencias y programas en **archivos JSON** (`config/`), código dividido en `src/` y compilado con `build.ps1`
+- **Pruebas automáticas** en GitHub en cada subida
+- **Enlaces fijos por versión** y página de Releases
+
 ### Novedades 2.3
 - **Programas:** 44 programas en 8 categorías, con etiquetas **INSTALADO** y **ACTUALIZAR** según lo que ya tienes
 - **Funciones de Windows:** activa o desactiva **WSL**, **Windows Sandbox**, **Hyper-V** y **.NET 3.5** con un interruptor
@@ -70,5 +75,54 @@ powershell -ExecutionPolicy Bypass -File .\Optimizar-Windows.ps1
 ```
 
 Cada ejecución guarda un registro en `Documentos\PKTools-log-FECHA.txt`.
+
+## Versiones fijas
+
+Cada versión tiene su propio enlace que **no cambia nunca**, por si una actualización sale mal:
+
+```powershell
+irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/v2.4/Optimizar-Windows.ps1 | iex
+```
+
+Todas las versiones están en [Releases](https://github.com/Jperezr24/optimizar-windows/releases).
+
+## Desarrollo
+
+```
+src/        Código, dividido por partes (se une en orden: 00-header, 10-utils...)
+config/     Datos: ajustes, preferencias, programas, perfiles, funciones de Windows
+build.ps1   Une src/ y config/ en Optimizar-Windows.ps1 (el archivo que se publica)
+tests/      Pruebas (las ejecuta GitHub Actions en cada subida)
+tools/      Publish-GitHub.ps1: compila, prueba y sube en un solo commit
+```
+
+`Optimizar-Windows.ps1` se genera: **no se edita a mano**. Tras cambiar algo:
+
+```powershell
+.\build.ps1                    # compilar
+.\tests\Test-PKTools.ps1       # probar (no cambia nada del PC)
+.\tools\Publish-GitHub.ps1 -Mensaje "Lo que has cambiado"           # subir
+.\tools\Publish-GitHub.ps1 -Mensaje "PKTools 2.5" -Version          # subir y sacar versión
+```
+
+### Añadir un ajuste
+
+Basta con añadirlo a `config/tweaks.json`. Si solo toca el registro, el programa genera solo cómo aplicarlo, deshacerlo y comprobar si ya está aplicado:
+
+```json
+{
+  "Id": "Ejemplo", "Section": "Esenciales", "Icon": "Star", "Recommended": false,
+  "Name": "Ejemplo", "Title": "T&#237;tulo de la tarjeta", "Description": "Qu&#233; hace.",
+  "Registry": [
+    { "Path": "HKCU:\\Software\\...", "Name": "Valor", "Value": 0, "Original": 1 }
+  ]
+}
+```
+
+- `Value`: lo que se escribe al aplicar. `Original`: lo que se pone al deshacer (`null` = borrar el valor).
+- Opcional: `Script` / `UndoScript` (código extra), `Test` (comprobación propia), `DesktopOnly` (se salta en portátiles), `Reboot` (pide reiniciar), `"Type": "String"`.
+- Los acentos van como entidades (`&#225;` = á, `&#233;` = é, `&#237;` = í, `&#243;` = ó, `&#250;` = ú, `&#241;` = ñ).
+
+Las preferencias (`config/prefs.json`) funcionan igual, con `On` / `Off` en vez de `Value` / `Original`.
 
 > Úsalo bajo tu responsabilidad. Crea siempre el punto de restauración.

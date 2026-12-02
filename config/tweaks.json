@@ -1,0 +1,167 @@
+[
+  {
+    "Id": "RestorePoint", "Section": "Esenciales", "Icon": "Restore", "Recommended": true,
+    "Name": "Punto de restauracion",
+    "Title": "Crear punto de restauraci&#243;n",
+    "Description": "Copia de seguridad de la configuraci&#243;n de Windows para poder deshacerlo todo. Se hace siempre lo primero.",
+    "Script": "New-RestorePoint",
+    "UndoScript": "Write-Log '   [--] Un punto de restauracion no se deshace'"
+  },
+  {
+    "Id": "Bloat", "Section": "Esenciales", "Icon": "Trash", "Recommended": true,
+    "Name": "Apps de relleno",
+    "Title": "Quitar apps de relleno",
+    "Description": "Noticias, Tiempo, Solitario, Clipchamp, Teams, nuevo Outlook, To Do, Candy Crush, TikTok... Se reinstalan desde la Store.",
+    "Script": "Remove-Apps @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','Microsoft.PowerAutomateDesktop','MSTeams','MicrosoftTeams','Microsoft.OutlookForWindows','Microsoft.Todos','Microsoft.Windows.DevHome','Microsoft.WindowsFeedbackHub','Microsoft.Getstarted','Microsoft.MicrosoftOfficeHub','Microsoft.People','Microsoft.ZuneVideo','Microsoft.MixedReality.Portal','Microsoft.SkypeApp','Microsoft.549981C3F5F10','Microsoft.WindowsMaps','*CandyCrush*','*king.com*','*TikTok*','*Instagram*','*Facebook*','*Disney*','*LinkedIn*','*AmazonPrimeVideo*','*BytedancePte*')",
+    "UndoScript": "Write-Log '   [--] Las apps quitadas se reinstalan desde Microsoft Store'",
+    "Test": "-not ($sync.AppxNames | Where-Object { @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','MSTeams','Microsoft.Todos','Microsoft.OutlookForWindows','Microsoft.WindowsFeedbackHub','Microsoft.PowerAutomateDesktop') -contains $_ })"
+  },
+  {
+    "Id": "Ads", "Section": "Esenciales", "Icon": "Star", "Recommended": true, "Reboot": true,
+    "Name": "Publicidad",
+    "Title": "Quitar publicidad y sugerencias",
+    "Description": "Apps recomendadas en Inicio, consejos, notificaciones de Microsoft, apps patrocinadas y anuncios en el Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338388Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338389Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338393Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-353694Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-353696Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-310093Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338387Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SystemPaneSuggestionsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SoftLandingEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SilentInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "PreInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "OemPreInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "RotatingLockScreenOverlayEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "ShowSyncProviderNotifications", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Start_AccountNotifications", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement", "Name": "ScoobeSystemSettingEnabled", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "Name": "Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.Suggested", "Name": "Enabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent", "Name": "DisableWindowsConsumerFeatures", "Value": 1, "Original": null }
+    ],
+    "Test": "((Get-Reg 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' 'SubscribedContent-338388Enabled') -eq 0) -and ((Get-Reg 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' 'SilentInstalledAppsEnabled') -eq 0) -and ((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent' 'DisableWindowsConsumerFeatures') -eq 1)"
+  },
+  {
+    "Id": "Telemetry", "Section": "Esenciales", "Icon": "Lock", "Recommended": true, "Reboot": true,
+    "Name": "Telemetria",
+    "Title": "Reducir telemetr&#237;a",
+    "Description": "Windows env&#237;a a Microsoft solo los datos m&#237;nimos obligatorios y deja de guardar tu historial de actividad.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "Name": "AllowTelemetry", "Value": 1, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "EnableActivityFeed", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "PublishUserActivities", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "UploadUserActivities", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy", "Name": "TailoredExperiencesWithDiagnosticDataEnabled", "Value": 0, "Original": null }
+    ],
+    "Test": "$v = Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' 'AllowTelemetry'; ($null -ne $v) -and ($v -le 1) -and ((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' 'EnableActivityFeed') -eq 0)"
+  },
+  {
+    "Id": "Widgets", "Section": "Esenciales", "Icon": "Window", "Recommended": true, "Reboot": true,
+    "Name": "Widgets",
+    "Title": "Desactivar Widgets",
+    "Description": "Quita el panel de noticias, bolsa y deportes, y el tiempo de la barra de tareas. Se nota tras reiniciar.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh", "Name": "AllowNewsAndInterests", "Value": 0, "Original": null }
+    ]
+  },
+  {
+    "Id": "Edge", "Section": "Esenciales", "Icon": "Globe", "Recommended": true,
+    "Name": "Edge dormido",
+    "Title": "Edge dormido",
+    "Description": "Edge no arranca con Windows ni se queda abierto por detr&#225;s. No se desinstala: se puede seguir usando.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "Name": "StartupBoostEnabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "Name": "BackgroundModeEnabled", "Value": 0, "Original": null }
+    ],
+    "Script": "$sa = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'\n$props = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object Name -like 'MicrosoftEdgeAutoLaunch*'\nforeach ($p in $props) { Set-Reg $sa $p.Name ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) 'Binary' }\nWrite-Log '   [OK] Edge ya no arranca solo'"
+  },
+  {
+    "Id": "DeliveryOpt", "Section": "Esenciales", "Icon": "Globe", "Recommended": true,
+    "Name": "Optimizacion de distribucion",
+    "Title": "Sin compartir actualizaciones",
+    "Description": "Windows deja de usar tu conexi&#243;n para enviar actualizaciones a otros PCs. Las tuyas siguen llegando igual.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "Name": "DODownloadMode", "Value": 0, "Original": null }
+    ]
+  },
+  {
+    "Id": "GameDVR", "Section": "Esenciales", "Icon": "Game", "Recommended": true,
+    "Name": "Game DVR",
+    "Title": "Quitar grabaci&#243;n de fondo",
+    "Description": "Windows deja de grabar tus partidas en segundo plano (Game DVR). Da algo de FPS.",
+    "Registry": [
+      { "Path": "HKCU:\\System\\GameConfigStore", "Name": "GameDVR_Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "Name": "AppCaptureEnabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR", "Name": "AllowGameDVR", "Value": 0, "Original": null }
+    ],
+    "Test": "(Get-Reg 'HKCU:\\System\\GameConfigStore' 'GameDVR_Enabled') -eq 0"
+  },
+  {
+    "Id": "Power", "Section": "Esenciales", "Icon": "Bolt", "Recommended": true, "DesktopOnly": true,
+    "Name": "Alto rendimiento",
+    "Title": "Plan Alto rendimiento",
+    "Description": "El procesador no baja de velocidad para ahorrar luz. Solo en sobremesa: en port&#225;tiles se salta solo.",
+    "Script": "powercfg /setactive SCHEME_MIN | Out-Null\nWrite-Log '   [OK] Plan Alto rendimiento activado'",
+    "UndoScript": "powercfg /setactive SCHEME_BALANCED | Out-Null\nWrite-Log '   [OK] Plan Equilibrado activado'",
+    "Test": "(powercfg /getactivescheme) -match '8c5e7fda|e9a42b02'"
+  },
+  {
+    "Id": "Hibernation", "Section": "Esenciales", "Icon": "Power", "Recommended": true, "DesktopOnly": true, "Reboot": true,
+    "Name": "Hibernacion",
+    "Title": "Desactivar hibernaci&#243;n",
+    "Description": "Libera varios GB de disco. En un sobremesa no se usa. En port&#225;tiles se salta solo.",
+    "Script": "powercfg /hibernate off | Out-Null\nWrite-Log '   [OK] Hibernacion desactivada'",
+    "UndoScript": "powercfg /hibernate on | Out-Null\nWrite-Log '   [OK] Hibernacion activada'",
+    "Test": "(Get-Reg 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power' 'HibernateEnabled') -eq 0"
+  },
+  {
+    "Id": "Temp", "Section": "Esenciales", "Icon": "Trash", "Recommended": true,
+    "Name": "Archivos temporales",
+    "Title": "Borrar archivos temporales",
+    "Description": "Vac&#237;a las carpetas TEMP del usuario y de Windows. Lo que est&#233; en uso se queda.",
+    "Script": "$antes = 0; $despues = 0\nforeach ($d in @($env:TEMP, \"$env:SystemRoot\\Temp\")) {\n    if (Test-Path $d) {\n        $antes += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum\n        Get-ChildItem $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue\n        $despues += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum\n    }\n}\nWrite-Log ('   [OK] Liberados {0:N0} MB' -f (($antes - $despues) / 1MB))",
+    "UndoScript": "Write-Log '   [--] Los temporales borrados no se recuperan (no hacen falta)'"
+  },
+  {
+    "Id": "Copilot", "Section": "Avanzados", "Icon": "Warn", "Recommended": false, "Reboot": true,
+    "Name": "Copilot",
+    "Title": "Quitar Copilot",
+    "Description": "Desinstala la app de Copilot (IA de Windows) y lo desactiva por directiva.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot", "Name": "TurnOffWindowsCopilot", "Value": 1, "Original": null },
+      { "Path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot", "Name": "TurnOffWindowsCopilot", "Value": 1, "Original": null }
+    ],
+    "Script": "Remove-Apps @('*Copilot*')",
+    "UndoScript": "Write-Log '   [OK] Copilot permitido (la app se reinstala desde Microsoft Store)'",
+    "Test": "((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot' 'TurnOffWindowsCopilot') -eq 1) -and -not ($sync.AppxNames | Where-Object { $_ -like '*Copilot*' })"
+  },
+  {
+    "Id": "BgApps", "Section": "Avanzados", "Icon": "Warn", "Recommended": false,
+    "Name": "Apps en segundo plano",
+    "Title": "Sin apps de la Store en segundo plano",
+    "Description": "Ahorra recursos, pero algunas apps (correo, Tel&#233;fono, alarmas) pueden dejar de avisar.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications", "Name": "GlobalUserDisabled", "Value": 1, "Original": 0 }
+    ]
+  },
+  {
+    "Id": "Location", "Section": "Avanzados", "Icon": "Warn", "Recommended": false,
+    "Name": "Ubicacion",
+    "Title": "Desactivar ubicaci&#243;n",
+    "Description": "Ninguna app sabr&#225; d&#243;nde est&#225;s. Mapas, el tiempo local o Buscar mi dispositivo dejar&#225;n de funcionar.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "Name": "Value", "Value": "Deny", "Original": "Allow", "Type": "String" }
+    ]
+  },
+  {
+    "Id": "ReservedStorage", "Section": "Avanzados", "Icon": "Warn", "Recommended": false, "Reboot": true,
+    "Name": "Almacenamiento reservado",
+    "Title": "Liberar almacenamiento reservado",
+    "Description": "Recupera unos 7 GB que Windows guarda para actualizaciones. Si el disco se llena, alguna podr&#237;a fallar.",
+    "Script": "& dism.exe /Online /Set-ReservedStorageState /State:Disabled /Quiet | Out-Null\nWrite-Log \"   [OK] Almacenamiento reservado desactivado (exit $LASTEXITCODE)\"",
+    "UndoScript": "& dism.exe /Online /Set-ReservedStorageState /State:Enabled /Quiet | Out-Null\nWrite-Log \"   [OK] Almacenamiento reservado activado (exit $LASTEXITCODE)\""
+  }
+]

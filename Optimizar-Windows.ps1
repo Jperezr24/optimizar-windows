@@ -15,6 +15,9 @@
 #      .\Optimizar-Windows.ps1 -Config .\mi-pc.pktools.json -Reiniciar
 #      & ([scriptblock]::Create((irm <URL>))) -Perfil Completo
 #  Perfiles: Gaming, Privacidad, Limpieza, Completo
+#
+#  ESTE ARCHIVO SE GENERA CON build.ps1: no lo edites a mano.
+#  El codigo esta en /src y los datos en /config.
 # ============================================================
 param(
     [ValidateSet('Gaming', 'Privacidad', 'Limpieza', 'Completo')]
@@ -26,7 +29,7 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.3'
+$AppVersion = '2.4'
 $ScriptUrl  = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
 $RepoUrl    = 'https://github.com/Jperezr24/optimizar-windows'
 $LocalScript = $PSCommandPath
@@ -145,200 +148,436 @@ $I = @{ Home='E80F'; Tune='E9E9'; Toggle='E713'; Apps='E896'; Pc='E770'; Log='E8
         Rocket='E768'; Repair='E90F'; Photo='EB9F'; Save='E74E'; Undo='E7A7'; Shield='EA18'; Refresh='E72C' }
 
 # ============================================================
-#  AJUSTES  (Rec = perfil Completo; los perfiles se definen abajo)
+#  DATOS: ajustes, preferencias, programas, perfiles...
+#  Se escriben en /config/*.json. build.ps1 los incrusta aqui
+#  para que el programa siga siendo un solo archivo.
 # ============================================================
-$Tweaks = @(
-    [pscustomobject]@{ Id='RestorePoint'; Sec='Esenciales'; Icon=$I.Restore; Rec=$true; Name='Punto de restauracion'
-        Title='Crear punto de restauraci&#243;n'
-        Desc='Copia de seguridad de la configuraci&#243;n de Windows para poder deshacerlo todo. Se hace siempre lo primero.'
-        Run={ New-RestorePoint }
-        Undo={ Write-Log "   [--] Un punto de restauracion no se deshace" } }
+#region PKDATA (generado por build.ps1 a partir de /config: no editar aqui)
+$PKData = @{}
+$PKData['apps'] = @'
+[
+  {"Category": "Navegadores", "Name": "Google Chrome", "Id": "Google.Chrome", "Match": "Google Chrome"},
+  {"Category": "Navegadores", "Name": "Firefox", "Id": "Mozilla.Firefox", "Match": "Mozilla Firefox"},
+  {"Category": "Navegadores", "Name": "Brave", "Id": "Brave.Brave", "Match": "^Brave"},
+  {"Category": "Navegadores", "Name": "Opera GX", "Id": "Opera.OperaGX", "Match": "Opera GX"},
+  {"Category": "Navegadores", "Name": "Vivaldi", "Id": "Vivaldi.Vivaldi", "Match": "^Vivaldi"},
+  {"Category": "Juegos", "Name": "Steam", "Id": "Valve.Steam", "Match": "^Steam$"},
+  {"Category": "Juegos", "Name": "Epic Games", "Id": "EpicGames.EpicGamesLauncher", "Match": "Epic Games Launcher"},
+  {"Category": "Juegos", "Name": "GOG Galaxy", "Id": "GOG.Galaxy", "Match": "GOG GALAXY"},
+  {"Category": "Juegos", "Name": "Ubisoft Connect", "Id": "Ubisoft.Connect", "Match": "Ubisoft Connect"},
+  {"Category": "Juegos", "Name": "EA app", "Id": "ElectronicArts.EADesktop", "Match": "^EA app"},
+  {"Category": "Comunicacion", "Name": "Discord", "Id": "Discord.Discord", "Match": "^Discord$"},
+  {"Category": "Comunicacion", "Name": "Zoom", "Id": "Zoom.Zoom", "Match": "^Zoom"},
+  {"Category": "Comunicacion", "Name": "Thunderbird", "Id": "Mozilla.Thunderbird", "Match": "Thunderbird"},
+  {"Category": "Multimedia", "Name": "OBS Studio", "Id": "OBSProject.OBSStudio", "Match": "OBS Studio"},
+  {"Category": "Multimedia", "Name": "VLC", "Id": "VideoLAN.VLC", "Match": "VLC media player"},
+  {"Category": "Multimedia", "Name": "Audacity", "Id": "Audacity.Audacity", "Match": "^Audacity"},
+  {"Category": "Multimedia", "Name": "HandBrake", "Id": "HandBrake.HandBrake", "Match": "^HandBrake"},
+  {"Category": "Multimedia", "Name": "GIMP", "Id": "GIMP.GIMP.3", "Match": "^GIMP"},
+  {"Category": "Multimedia", "Name": "Krita", "Id": "KDE.Krita", "Match": "^Krita"},
+  {"Category": "Utilidades", "Name": "7-Zip", "Id": "7zip.7zip", "Match": "^7-Zip"},
+  {"Category": "Utilidades", "Name": "Everything", "Id": "voidtools.Everything", "Match": "^Everything"},
+  {"Category": "Utilidades", "Name": "PowerToys", "Id": "Microsoft.PowerToys", "Match": "PowerToys"},
+  {"Category": "Utilidades", "Name": "ShareX", "Id": "ShareX.ShareX", "Match": "^ShareX"},
+  {"Category": "Utilidades", "Name": "qBittorrent", "Id": "qBittorrent.qBittorrent", "Match": "^qBittorrent"},
+  {"Category": "Utilidades", "Name": "Bitwarden", "Id": "Bitwarden.Bitwarden", "Match": "^Bitwarden"},
+  {"Category": "Utilidades", "Name": "TreeSize Free", "Id": "JAMSoftware.TreeSize.Free", "Match": "TreeSize"},
+  {"Category": "Utilidades", "Name": "WinDirStat", "Id": "WinDirStat.WinDirStat", "Match": "WinDirStat"},
+  {"Category": "Utilidades", "Name": "Revo Uninstaller", "Id": "RevoUninstaller.RevoUninstaller", "Match": "Revo Uninstaller"},
+  {"Category": "Utilidades", "Name": "Malwarebytes", "Id": "Malwarebytes.Malwarebytes", "Match": "^Malwarebytes"},
+  {"Category": "Hardware", "Name": "CPU-Z", "Id": "CPUID.CPU-Z", "Match": "CPU-Z"},
+  {"Category": "Hardware", "Name": "HWiNFO", "Id": "REALiX.HWiNFO", "Match": "HWiNFO"},
+  {"Category": "Hardware", "Name": "CrystalDiskInfo", "Id": "CrystalDewWorld.CrystalDiskInfo", "Match": "CrystalDiskInfo"},
+  {"Category": "Hardware", "Name": "MSI Afterburner", "Id": "Guru3D.Afterburner", "Match": "MSI Afterburner"},
+  {"Category": "Programacion", "Name": "VS Code", "Id": "Microsoft.VisualStudioCode", "Match": "Visual Studio Code"},
+  {"Category": "Programacion", "Name": "Git", "Id": "Git.Git", "Match": "^Git( version|$)"},
+  {"Category": "Programacion", "Name": "Node.js LTS", "Id": "OpenJS.NodeJS.LTS", "Match": "^Node\\.js"},
+  {"Category": "Programacion", "Name": "Python 3.13", "Id": "Python.Python.3.13", "Match": "^Python 3\\.13"},
+  {"Category": "Programacion", "Name": "Notepad++", "Id": "Notepad++.Notepad++", "Match": "^Notepad\\+\\+"},
+  {"Category": "Programacion", "Name": "Windows Terminal", "Id": "Microsoft.WindowsTerminal", "Match": "^Microsoft\\.WindowsTerminal$"},
+  {"Category": "Programacion", "Name": "Docker Desktop", "Id": "Docker.DockerDesktop", "Match": "^Docker Desktop"},
+  {"Category": "Programacion", "Name": "Postman", "Id": "Postman.Postman", "Match": "^Postman"},
+  {"Category": "Programacion", "Name": "JetBrains Toolbox", "Id": "JetBrains.Toolbox", "Match": "JetBrains Toolbox"},
+  {"Category": "Productividad", "Name": "Obsidian", "Id": "Obsidian.Obsidian", "Match": "^Obsidian"},
+  {"Category": "Productividad", "Name": "Notion", "Id": "Notion.Notion", "Match": "^Notion"}
+]
+'@ | ConvertFrom-Json
+$PKData['features'] = @'
+[
+  { "Id": "WSL", "Icon": "Pc", "Names": [ "Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform" ],
+    "Title": "WSL (Linux dentro de Windows)",
+    "Description": "Para programar con herramientas de Linux. Tras reiniciar, abre PowerShell y escribe: wsl --install -d Ubuntu" },
+  { "Id": "Sandbox", "Icon": "Shield", "Names": [ "Containers-DisposableClientVM" ],
+    "Title": "Windows Sandbox",
+    "Description": "Un Windows desechable para probar programas (o PKTools) sin riesgo. Solo en Windows Pro." },
+  { "Id": "HyperV", "Icon": "Window", "Names": [ "Microsoft-Hyper-V-All" ],
+    "Title": "Hyper-V",
+    "Description": "M&#225;quinas virtuales de Microsoft. Algunos emuladores y antitrampas antiguos no se llevan bien con &#233;l." },
+  { "Id": "NetFx3", "Icon": "Apps", "Names": [ "NetFx3" ],
+    "Title": ".NET Framework 3.5",
+    "Description": "Lo piden algunos juegos y programas antiguos. Se descarga de Windows Update." }
+]
+'@ | ConvertFrom-Json
+$PKData['prefs'] = @'
+[
+  {
+    "Id": "DarkTheme", "Icon": "Color", "Explorer": false, "DefaultOn": false,
+    "Title": "Tema oscuro", "Description": "Windows y las apps en modo oscuro.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "AppsUseLightTheme", "On": 0, "Off": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "SystemUsesLightTheme", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "Transparency", "Icon": "Color", "Explorer": false, "DefaultOn": true,
+    "Title": "Transparencias", "Description": "Inicio y barra de tareas transl&#250;cidos. Apagado gasta algo menos.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "EnableTransparency", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "FileExt", "Icon": "Eye", "Explorer": true, "DefaultOn": false,
+    "Title": "Ver extensiones de archivo", "Description": "Muestra .exe, .pdf, .jpg... As&#237; ves si un archivo es un programa.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "HideFileExt", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "Hidden", "Icon": "Eye", "Explorer": true, "DefaultOn": false,
+    "Title": "Ver archivos ocultos", "Description": "Muestra archivos y carpetas ocultos en el Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Hidden", "On": 1, "Off": 2 }
+    ]
+  },
+  {
+    "Id": "GameMode", "Icon": "Game", "Explorer": false, "DefaultOn": true,
+    "Title": "Modo de juego", "Description": "Windows da prioridad al juego mientras juegas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\GameBar", "Name": "AutoGameModeEnabled", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "Bing", "Icon": "Search", "Explorer": true, "DefaultOn": true,
+    "Title": "Bing en el buscador", "Description": "Apagado: Inicio solo busca en tu PC y no manda lo que escribes a internet.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer", "Name": "DisableSearchBoxSuggestions", "On": null, "Off": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "Name": "BingSearchEnabled", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "StartRec", "Icon": "Star", "Explorer": true, "DefaultOn": true,
+    "Title": "Recomendaciones en Inicio", "Description": "Apps y sugerencias recomendadas en el men&#250; Inicio.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Start_IrisRecommendations", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "TaskbarCenter", "Icon": "Window", "Explorer": true, "DefaultOn": true,
+    "Title": "Barra de tareas centrada", "Description": "Apagado: iconos a la izquierda, como en Windows 10.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "TaskbarAl", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "EndTask", "Icon": "Window", "Explorer": true, "DefaultOn": false,
+    "Title": "Finalizar tarea en la barra", "Description": "Cierra programas colgados con clic derecho en la barra de tareas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", "Name": "TaskbarEndTask", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "Seconds", "Icon": "Clock", "Explorer": true, "DefaultOn": false,
+    "Title": "Segundos en el reloj", "Description": "Muestra los segundos en el reloj de la barra de tareas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "ShowSecondsInSystemClock", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "MouseAccel", "Icon": "Mouse", "Explorer": false, "DefaultOn": true,
+    "Title": "Aceleraci&#243;n del rat&#243;n", "Description": "Para jugar se suele apagar. Se aplica al cerrar sesi&#243;n.",
+    "Registry": [
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseSpeed", "On": "1", "Off": "0", "Type": "String" },
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseThreshold1", "On": "6", "Off": "0", "Type": "String" },
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseThreshold2", "On": "10", "Off": "0", "Type": "String" }
+    ]
+  },
+  {
+    "Id": "NumLock", "Icon": "Keyboard", "Explorer": false, "DefaultOn": false,
+    "Title": "Bloq Num al encender", "Description": "El teclado num&#233;rico empieza activado.",
+    "Registry": [
+      { "Path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard", "Name": "InitialKeyboardIndicators", "On": "2", "Off": "0", "Type": "String" }
+    ],
+    "Get": "$v = Get-Reg 'Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard' 'InitialKeyboardIndicators'; try { ([int64]$v -band 2) -ne 0 } catch { $false }"
+  },
+  {
+    "Id": "StickyKeys", "Icon": "Keyboard", "Explorer": false, "DefaultOn": true,
+    "Title": "Aviso de 5x May&#250;s", "Description": "El aviso de Teclas especiales que salta en mitad de los juegos.",
+    "Registry": [
+      { "Path": "HKCU:\\Control Panel\\Accessibility\\StickyKeys", "Name": "Flags", "On": "510", "Off": "506", "Type": "String" }
+    ],
+    "Get": "$v = Get-Reg 'HKCU:\\Control Panel\\Accessibility\\StickyKeys' 'Flags'; try { ([int]$v -band 4) -ne 0 } catch { $true }"
+  },
+  {
+    "Id": "SpotlightIcon", "Icon": "Photo", "Explorer": true, "DefaultOn": true,
+    "Title": "Icono de Spotlight en el escritorio", "Description": "El icono &quot;M&#225;s informaci&#243;n sobre esta imagen&quot; que pone Windows Spotlight.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel", "Name": "{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "HAGS", "Icon": "Bolt", "Explorer": false, "DefaultOn": false,
+    "Title": "Programaci&#243;n de GPU acelerada", "Description": "La gr&#225;fica organiza su propio trabajo (HAGS). Puede bajar algo la latencia. Requiere reiniciar.",
+    "Registry": [
+      { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "Name": "HwSchMode", "On": 2, "Off": 1 }
+    ],
+    "Note": "(reinicia el PC para que se aplique)"
+  }
+]
+'@ | ConvertFrom-Json
+$PKData['profiles'] = @'
+[
+  { "Id": "Gaming",  "Icon": "Game",  "Title": "Gaming",     "Description": "M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.",
+    "Tweaks": [ "RestorePoint", "Ads", "GameDVR", "Power", "Hibernation", "Edge", "Temp" ] },
+  { "Id": "Privacy", "Icon": "Lock",  "Title": "Privacidad", "Description": "Menos datos a Microsoft y cero publicidad.",
+    "Tweaks": [ "RestorePoint", "Ads", "Telemetry", "Widgets", "DeliveryOpt", "Edge" ] },
+  { "Id": "Clean",   "Icon": "Trash", "Title": "Limpieza",   "Description": "Fuera apps de relleno, anuncios y basura.",
+    "Tweaks": [ "RestorePoint", "Bloat", "Ads", "Widgets", "Temp" ] },
+  { "Id": "Full",    "Icon": "Star",  "Title": "Completo",   "Description": "Todo lo recomendado, sin los ajustes avanzados.",
+    "Tweaks": "Recommended" }
+]
+'@ | ConvertFrom-Json
+$PKData['startup-hints'] = @'
+[
+  { "Match": "SecurityHealth",            "Hint": "Icono del antivirus de Windows. Mejor dejarlo activado." },
+  { "Match": "Vanguard",                  "Hint": "Antitrampas de Riot. Necesario para Valorant y LoL." },
+  { "Match": "RiotClient",                "Hint": "Cliente de Riot. Se puede abrir a mano al jugar." },
+  { "Match": "OneDrive",                  "Hint": "Sincroniza con la nube de Microsoft. Si no la usas, desact&#237;valo." },
+  { "Match": "Steam",                     "Hint": "Puedes abrir Steam a mano cuando vayas a jugar." },
+  { "Match": "Discord",                   "Hint": "Puedes abrir Discord a mano cuando lo necesites." },
+  { "Match": "EdgeAutoLaunch",            "Hint": "Edge abri&#233;ndose solo por detr&#225;s. Desact&#237;valo." },
+  { "Match": "GoogleUpdater",             "Hint": "Actualiza Chrome. Es peque&#241;o: mejor dejarlo." },
+  { "Match": "GoogleDrive",               "Hint": "Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo." },
+  { "Match": "LGHUB|Razer|iCUE|Corsair",  "Hint": "Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta." },
+  { "Match": "Gemini|Copilot",            "Hint": "Asistente de IA. Se puede abrir a mano." },
+  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." }
+]
+'@ | ConvertFrom-Json
+$PKData['tweaks'] = @'
+[
+  {
+    "Id": "RestorePoint", "Section": "Esenciales", "Icon": "Restore", "Recommended": true,
+    "Name": "Punto de restauracion",
+    "Title": "Crear punto de restauraci&#243;n",
+    "Description": "Copia de seguridad de la configuraci&#243;n de Windows para poder deshacerlo todo. Se hace siempre lo primero.",
+    "Script": "New-RestorePoint",
+    "UndoScript": "Write-Log '   [--] Un punto de restauracion no se deshace'"
+  },
+  {
+    "Id": "Bloat", "Section": "Esenciales", "Icon": "Trash", "Recommended": true,
+    "Name": "Apps de relleno",
+    "Title": "Quitar apps de relleno",
+    "Description": "Noticias, Tiempo, Solitario, Clipchamp, Teams, nuevo Outlook, To Do, Candy Crush, TikTok... Se reinstalan desde la Store.",
+    "Script": "Remove-Apps @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','Microsoft.PowerAutomateDesktop','MSTeams','MicrosoftTeams','Microsoft.OutlookForWindows','Microsoft.Todos','Microsoft.Windows.DevHome','Microsoft.WindowsFeedbackHub','Microsoft.Getstarted','Microsoft.MicrosoftOfficeHub','Microsoft.People','Microsoft.ZuneVideo','Microsoft.MixedReality.Portal','Microsoft.SkypeApp','Microsoft.549981C3F5F10','Microsoft.WindowsMaps','*CandyCrush*','*king.com*','*TikTok*','*Instagram*','*Facebook*','*Disney*','*LinkedIn*','*AmazonPrimeVideo*','*BytedancePte*')",
+    "UndoScript": "Write-Log '   [--] Las apps quitadas se reinstalan desde Microsoft Store'",
+    "Test": "-not ($sync.AppxNames | Where-Object { @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','MSTeams','Microsoft.Todos','Microsoft.OutlookForWindows','Microsoft.WindowsFeedbackHub','Microsoft.PowerAutomateDesktop') -contains $_ })"
+  },
+  {
+    "Id": "Ads", "Section": "Esenciales", "Icon": "Star", "Recommended": true, "Reboot": true,
+    "Name": "Publicidad",
+    "Title": "Quitar publicidad y sugerencias",
+    "Description": "Apps recomendadas en Inicio, consejos, notificaciones de Microsoft, apps patrocinadas y anuncios en el Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338388Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338389Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338393Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-353694Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-353696Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-310093Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SubscribedContent-338387Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SystemPaneSuggestionsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SoftLandingEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "SilentInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "PreInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "OemPreInstalledAppsEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "Name": "RotatingLockScreenOverlayEnabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "ShowSyncProviderNotifications", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Start_AccountNotifications", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement", "Name": "ScoobeSystemSettingEnabled", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "Name": "Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.Suggested", "Name": "Enabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent", "Name": "DisableWindowsConsumerFeatures", "Value": 1, "Original": null }
+    ],
+    "Test": "((Get-Reg 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' 'SubscribedContent-338388Enabled') -eq 0) -and ((Get-Reg 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' 'SilentInstalledAppsEnabled') -eq 0) -and ((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent' 'DisableWindowsConsumerFeatures') -eq 1)"
+  },
+  {
+    "Id": "Telemetry", "Section": "Esenciales", "Icon": "Lock", "Recommended": true, "Reboot": true,
+    "Name": "Telemetria",
+    "Title": "Reducir telemetr&#237;a",
+    "Description": "Windows env&#237;a a Microsoft solo los datos m&#237;nimos obligatorios y deja de guardar tu historial de actividad.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "Name": "AllowTelemetry", "Value": 1, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "EnableActivityFeed", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "PublishUserActivities", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "Name": "UploadUserActivities", "Value": 0, "Original": null },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy", "Name": "TailoredExperiencesWithDiagnosticDataEnabled", "Value": 0, "Original": null }
+    ],
+    "Test": "$v = Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' 'AllowTelemetry'; ($null -ne $v) -and ($v -le 1) -and ((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' 'EnableActivityFeed') -eq 0)"
+  },
+  {
+    "Id": "Widgets", "Section": "Esenciales", "Icon": "Window", "Recommended": true, "Reboot": true,
+    "Name": "Widgets",
+    "Title": "Desactivar Widgets",
+    "Description": "Quita el panel de noticias, bolsa y deportes, y el tiempo de la barra de tareas. Se nota tras reiniciar.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh", "Name": "AllowNewsAndInterests", "Value": 0, "Original": null }
+    ]
+  },
+  {
+    "Id": "Edge", "Section": "Esenciales", "Icon": "Globe", "Recommended": true,
+    "Name": "Edge dormido",
+    "Title": "Edge dormido",
+    "Description": "Edge no arranca con Windows ni se queda abierto por detr&#225;s. No se desinstala: se puede seguir usando.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "Name": "StartupBoostEnabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "Name": "BackgroundModeEnabled", "Value": 0, "Original": null }
+    ],
+    "Script": "$sa = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'\n$props = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object Name -like 'MicrosoftEdgeAutoLaunch*'\nforeach ($p in $props) { Set-Reg $sa $p.Name ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) 'Binary' }\nWrite-Log '   [OK] Edge ya no arranca solo'"
+  },
+  {
+    "Id": "DeliveryOpt", "Section": "Esenciales", "Icon": "Globe", "Recommended": true,
+    "Name": "Optimizacion de distribucion",
+    "Title": "Sin compartir actualizaciones",
+    "Description": "Windows deja de usar tu conexi&#243;n para enviar actualizaciones a otros PCs. Las tuyas siguen llegando igual.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "Name": "DODownloadMode", "Value": 0, "Original": null }
+    ]
+  },
+  {
+    "Id": "GameDVR", "Section": "Esenciales", "Icon": "Game", "Recommended": true,
+    "Name": "Game DVR",
+    "Title": "Quitar grabaci&#243;n de fondo",
+    "Description": "Windows deja de grabar tus partidas en segundo plano (Game DVR). Da algo de FPS.",
+    "Registry": [
+      { "Path": "HKCU:\\System\\GameConfigStore", "Name": "GameDVR_Enabled", "Value": 0, "Original": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "Name": "AppCaptureEnabled", "Value": 0, "Original": null },
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR", "Name": "AllowGameDVR", "Value": 0, "Original": null }
+    ],
+    "Test": "(Get-Reg 'HKCU:\\System\\GameConfigStore' 'GameDVR_Enabled') -eq 0"
+  },
+  {
+    "Id": "Power", "Section": "Esenciales", "Icon": "Bolt", "Recommended": true, "DesktopOnly": true,
+    "Name": "Alto rendimiento",
+    "Title": "Plan Alto rendimiento",
+    "Description": "El procesador no baja de velocidad para ahorrar luz. Solo en sobremesa: en port&#225;tiles se salta solo.",
+    "Script": "powercfg /setactive SCHEME_MIN | Out-Null\nWrite-Log '   [OK] Plan Alto rendimiento activado'",
+    "UndoScript": "powercfg /setactive SCHEME_BALANCED | Out-Null\nWrite-Log '   [OK] Plan Equilibrado activado'",
+    "Test": "(powercfg /getactivescheme) -match '8c5e7fda|e9a42b02'"
+  },
+  {
+    "Id": "Hibernation", "Section": "Esenciales", "Icon": "Power", "Recommended": true, "DesktopOnly": true, "Reboot": true,
+    "Name": "Hibernacion",
+    "Title": "Desactivar hibernaci&#243;n",
+    "Description": "Libera varios GB de disco. En un sobremesa no se usa. En port&#225;tiles se salta solo.",
+    "Script": "powercfg /hibernate off | Out-Null\nWrite-Log '   [OK] Hibernacion desactivada'",
+    "UndoScript": "powercfg /hibernate on | Out-Null\nWrite-Log '   [OK] Hibernacion activada'",
+    "Test": "(Get-Reg 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power' 'HibernateEnabled') -eq 0"
+  },
+  {
+    "Id": "Temp", "Section": "Esenciales", "Icon": "Trash", "Recommended": true,
+    "Name": "Archivos temporales",
+    "Title": "Borrar archivos temporales",
+    "Description": "Vac&#237;a las carpetas TEMP del usuario y de Windows. Lo que est&#233; en uso se queda.",
+    "Script": "$antes = 0; $despues = 0\nforeach ($d in @($env:TEMP, \"$env:SystemRoot\\Temp\")) {\n    if (Test-Path $d) {\n        $antes += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum\n        Get-ChildItem $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue\n        $despues += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum\n    }\n}\nWrite-Log ('   [OK] Liberados {0:N0} MB' -f (($antes - $despues) / 1MB))",
+    "UndoScript": "Write-Log '   [--] Los temporales borrados no se recuperan (no hacen falta)'"
+  },
+  {
+    "Id": "Copilot", "Section": "Avanzados", "Icon": "Warn", "Recommended": false, "Reboot": true,
+    "Name": "Copilot",
+    "Title": "Quitar Copilot",
+    "Description": "Desinstala la app de Copilot (IA de Windows) y lo desactiva por directiva.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot", "Name": "TurnOffWindowsCopilot", "Value": 1, "Original": null },
+      { "Path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot", "Name": "TurnOffWindowsCopilot", "Value": 1, "Original": null }
+    ],
+    "Script": "Remove-Apps @('*Copilot*')",
+    "UndoScript": "Write-Log '   [OK] Copilot permitido (la app se reinstala desde Microsoft Store)'",
+    "Test": "((Get-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot' 'TurnOffWindowsCopilot') -eq 1) -and -not ($sync.AppxNames | Where-Object { $_ -like '*Copilot*' })"
+  },
+  {
+    "Id": "BgApps", "Section": "Avanzados", "Icon": "Warn", "Recommended": false,
+    "Name": "Apps en segundo plano",
+    "Title": "Sin apps de la Store en segundo plano",
+    "Description": "Ahorra recursos, pero algunas apps (correo, Tel&#233;fono, alarmas) pueden dejar de avisar.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications", "Name": "GlobalUserDisabled", "Value": 1, "Original": 0 }
+    ]
+  },
+  {
+    "Id": "Location", "Section": "Avanzados", "Icon": "Warn", "Recommended": false,
+    "Name": "Ubicacion",
+    "Title": "Desactivar ubicaci&#243;n",
+    "Description": "Ninguna app sabr&#225; d&#243;nde est&#225;s. Mapas, el tiempo local o Buscar mi dispositivo dejar&#225;n de funcionar.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "Name": "Value", "Value": "Deny", "Original": "Allow", "Type": "String" }
+    ]
+  },
+  {
+    "Id": "ReservedStorage", "Section": "Avanzados", "Icon": "Warn", "Recommended": false, "Reboot": true,
+    "Name": "Almacenamiento reservado",
+    "Title": "Liberar almacenamiento reservado",
+    "Description": "Recupera unos 7 GB que Windows guarda para actualizaciones. Si el disco se llena, alguna podr&#237;a fallar.",
+    "Script": "& dism.exe /Online /Set-ReservedStorageState /State:Disabled /Quiet | Out-Null\nWrite-Log \"   [OK] Almacenamiento reservado desactivado (exit $LASTEXITCODE)\"",
+    "UndoScript": "& dism.exe /Online /Set-ReservedStorageState /State:Enabled /Quiet | Out-Null\nWrite-Log \"   [OK] Almacenamiento reservado activado (exit $LASTEXITCODE)\""
+  }
+]
+'@ | ConvertFrom-Json
+#endregion PKDATA
 
-    [pscustomobject]@{ Id='Bloat'; Sec='Esenciales'; Icon=$I.Trash; Rec=$true; Name='Apps de relleno'
-        Title='Quitar apps de relleno'
-        Desc='Noticias, Tiempo, Solitario, Clipchamp, Teams, nuevo Outlook, To Do, Candy Crush, TikTok... Se reinstalan desde la Store.'
-        Run={
-            Remove-Apps @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch',
-                'Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp','Microsoft.PowerAutomateDesktop',
-                'MSTeams','MicrosoftTeams','Microsoft.OutlookForWindows','Microsoft.Todos','Microsoft.Windows.DevHome',
-                'Microsoft.WindowsFeedbackHub','Microsoft.Getstarted','Microsoft.MicrosoftOfficeHub','Microsoft.People',
-                'Microsoft.ZuneVideo','Microsoft.MixedReality.Portal','Microsoft.SkypeApp','Microsoft.549981C3F5F10',
-                'Microsoft.WindowsMaps','*CandyCrush*','*king.com*','*TikTok*','*Instagram*','*Facebook*',
-                '*Disney*','*LinkedIn*','*AmazonPrimeVideo*','*BytedancePte*')
-        }
-        Undo={ Write-Log "   [--] Las apps quitadas se reinstalan desde Microsoft Store" } }
-
-    [pscustomobject]@{ Id='Ads'; Sec='Esenciales'; Icon=$I.Star; Rec=$true; Name='Publicidad'
-        Title='Quitar publicidad y sugerencias'
-        Desc='Apps recomendadas en Inicio, consejos, notificaciones de Microsoft, apps patrocinadas y anuncios en el Explorador.'
-        Run={
-            foreach ($n in $AdsKeys) { Set-Reg $CDM $n 0 }
-            Set-Reg $ADV 'ShowSyncProviderNotifications' 0
-            Set-Reg $ADV 'Start_AccountNotifications' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested' 'Enabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
-            Write-Log "   [OK] Publicidad desactivada"
-        }
-        Undo={
-            foreach ($n in $AdsKeys) { Set-Reg $CDM $n 1 }
-            Set-Reg $ADV 'ShowSyncProviderNotifications' 1
-            Remove-Reg $ADV 'Start_AccountNotifications'
-            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled'
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 1
-            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested' 'Enabled'
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
-            Write-Log "   [OK] Publicidad restaurada"
-        } }
-
-    [pscustomobject]@{ Id='Telemetry'; Sec='Esenciales'; Icon=$I.Lock; Rec=$true; Name='Telemetria'
-        Title='Reducir telemetr&#237;a'
-        Desc='Windows env&#237;a a Microsoft solo los datos m&#237;nimos obligatorios y deja de guardar tu historial de actividad.'
-        Run={
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 1
-            foreach ($n in 'EnableActivityFeed','PublishUserActivities','UploadUserActivities') { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' $n 0 }
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0
-            Write-Log "   [OK] Telemetria reducida"
-        }
-        Undo={
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
-            foreach ($n in 'EnableActivityFeed','PublishUserActivities','UploadUserActivities') { Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' $n }
-            Remove-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled'
-            Write-Log "   [OK] Telemetria restaurada"
-        } }
-
-    [pscustomobject]@{ Id='Widgets'; Sec='Esenciales'; Icon=$I.Window; Rec=$true; Name='Widgets'
-        Title='Desactivar Widgets'
-        Desc='Quita el panel de noticias, bolsa y deportes, y el tiempo de la barra de tareas. Se nota tras reiniciar.'
-        Run={ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0; Write-Log "   [OK] Widgets desactivados" }
-        Undo={ Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests'; Write-Log "   [OK] Widgets restaurados" } }
-
-    [pscustomobject]@{ Id='Edge'; Sec='Esenciales'; Icon=$I.Globe; Rec=$true; Name='Edge dormido'
-        Title='Edge dormido'
-        Desc='Edge no arranca con Windows ni se queda abierto por detr&#225;s. No se desinstala: se puede seguir usando.'
-        Run={
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
-            $sa = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-            $props = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object Name -like 'MicrosoftEdgeAutoLaunch*'
-            foreach ($p in $props) { Set-Reg $sa $p.Name ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) 'Binary' }
-            Write-Log "   [OK] Edge ya no arranca solo"
-        }
-        Undo={
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled'
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled'
-            Write-Log "   [OK] Edge restaurado"
-        } }
-
-    [pscustomobject]@{ Id='DeliveryOpt'; Sec='Esenciales'; Icon=$I.Globe; Rec=$true; Name='Optimizacion de distribucion'
-        Title='Sin compartir actualizaciones'
-        Desc='Windows deja de usar tu conexi&#243;n para enviar actualizaciones a otros PCs. Las tuyas siguen llegando igual.'
-        Run={ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0; Write-Log "   [OK] Optimizacion de distribucion desactivada" }
-        Undo={ Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'; Write-Log "   [OK] Optimizacion de distribucion restaurada" } }
-
-    [pscustomobject]@{ Id='GameDVR'; Sec='Esenciales'; Icon=$I.Game; Rec=$true; Name='Game DVR'
-        Title='Quitar grabaci&#243;n de fondo'
-        Desc='Windows deja de grabar tus partidas en segundo plano (Game DVR). Da algo de FPS.'
-        Run={
-            Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
-            Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
-            Write-Log "   [OK] Game DVR desactivado"
-        }
-        Undo={
-            Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 1
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR'
-            Write-Log "   [OK] Game DVR restaurado"
-        } }
-
-    [pscustomobject]@{ Id='Power'; Sec='Esenciales'; Icon=$I.Bolt; Rec=$true; Name='Alto rendimiento'
-        Title='Plan Alto rendimiento'
-        Desc='El procesador no baja de velocidad para ahorrar luz. Solo en sobremesa: en port&#225;tiles se salta solo.'
-        Run={
-            if (Test-Laptop) { Write-Log "   [--] Es un portatil: no se cambia el plan de energia" }
-            else { powercfg /setactive SCHEME_MIN | Out-Null; Write-Log "   [OK] Plan Alto rendimiento activado" }
-        }
-        Undo={ powercfg /setactive SCHEME_BALANCED | Out-Null; Write-Log "   [OK] Plan Equilibrado activado" } }
-
-    [pscustomobject]@{ Id='Hibernation'; Sec='Esenciales'; Icon=$I.Power; Rec=$true; Name='Hibernacion'
-        Title='Desactivar hibernaci&#243;n'
-        Desc='Libera varios GB de disco. En un sobremesa no se usa. En port&#225;tiles se salta solo.'
-        Run={
-            if (Test-Laptop) { Write-Log "   [--] Es un portatil: se deja la hibernacion" }
-            else { powercfg /hibernate off | Out-Null; Write-Log "   [OK] Hibernacion desactivada" }
-        }
-        Undo={ powercfg /hibernate on | Out-Null; Write-Log "   [OK] Hibernacion activada" } }
-
-    [pscustomobject]@{ Id='Temp'; Sec='Esenciales'; Icon=$I.Trash; Rec=$true; Name='Archivos temporales'
-        Title='Borrar archivos temporales'
-        Desc='Vac&#237;a las carpetas TEMP del usuario y de Windows. Lo que est&#233; en uso se queda.'
-        Run={
-            $antes = 0; $despues = 0
-            foreach ($d in @($env:TEMP, "$env:SystemRoot\Temp")) {
-                if (Test-Path $d) {
-                    $antes += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-                    Get-ChildItem $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-                    $despues += (Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-                }
-            }
-            Write-Log ("   [OK] Liberados {0:N0} MB" -f (($antes - $despues) / 1MB))
-        }
-        Undo={ Write-Log "   [--] Los temporales borrados no se recuperan (no hacen falta)" } }
-
-    [pscustomobject]@{ Id='Copilot'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Copilot'
-        Title='Quitar Copilot'
-        Desc='Desinstala la app de Copilot (IA de Windows) y lo desactiva por directiva.'
-        Run={
-            Remove-Apps @('*Copilot*')
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
-            Set-Reg 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
-        }
-        Undo={
-            Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
-            Remove-Reg 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
-            Write-Log "   [OK] Copilot permitido (la app se reinstala desde Microsoft Store)"
-        } }
-
-    [pscustomobject]@{ Id='BgApps'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Apps en segundo plano'
-        Title='Sin apps de la Store en segundo plano'
-        Desc='Ahorra recursos, pero algunas apps (correo, Tel&#233;fono, alarmas) pueden dejar de avisar.'
-        Run={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1; Write-Log "   [OK] Apps en segundo plano desactivadas" }
-        Undo={ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 0; Write-Log "   [OK] Apps en segundo plano activadas" } }
-
-    [pscustomobject]@{ Id='Location'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Ubicacion'
-        Title='Desactivar ubicaci&#243;n'
-        Desc='Ninguna app sabr&#225; d&#243;nde est&#225;s. Mapas, el tiempo local o Buscar mi dispositivo dejar&#225;n de funcionar.'
-        Run={ Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value' 'Deny' 'String'; Write-Log "   [OK] Ubicacion desactivada" }
-        Undo={ Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value' 'Allow' 'String'; Write-Log "   [OK] Ubicacion activada" } }
-
-    [pscustomobject]@{ Id='ReservedStorage'; Sec='Avanzados'; Icon=$I.Warn; Rec=$false; Name='Almacenamiento reservado'
-        Title='Liberar almacenamiento reservado'
-        Desc='Recupera unos 7 GB que Windows guarda para actualizaciones. Si el disco se llena, alguna podr&#237;a fallar.'
-        Run={ & dism.exe /Online /Set-ReservedStorageState /State:Disabled /Quiet | Out-Null; Write-Log "   [OK] Almacenamiento reservado desactivado (exit $LASTEXITCODE)" }
-        Undo={ & dism.exe /Online /Set-ReservedStorageState /State:Enabled /Quiet | Out-Null; Write-Log "   [OK] Almacenamiento reservado activado (exit $LASTEXITCODE)" } }
-)
-
-# Como saber si un ajuste ya esta aplicado (se lee al abrir y tras aplicar).
-# Los que no tienen prueba (punto de restauracion, temporales) nunca salen como "Aplicado".
-$BloatCheck = 'Microsoft.BingNews','Microsoft.BingWeather','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp',
-              'MSTeams','Microsoft.Todos','Microsoft.OutlookForWindows','Microsoft.WindowsFeedbackHub','Microsoft.PowerAutomateDesktop'
-$TweakTests = @{
-    Bloat       = { -not ($sync.AppxNames | Where-Object { $BloatCheck -contains $_ }) }
-    Ads         = { ((Get-Reg $CDM 'SubscribedContent-338388Enabled') -eq 0) -and ((Get-Reg $CDM 'SilentInstalledAppsEnabled') -eq 0) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures') -eq 1) }
-    Telemetry   = { $v = Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'; ($null -ne $v) -and ($v -le 1) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableActivityFeed') -eq 0) }
-    Widgets     = { (Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests') -eq 0 }
-    Edge        = { ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled') -eq 0) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled') -eq 0) }
-    DeliveryOpt = { (Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode') -eq 0 }
-    GameDVR     = { (Get-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled') -eq 0 }
-    Power       = { $sync.IsLaptop -or ((powercfg /getactivescheme) -match '8c5e7fda|e9a42b02') }
-    Hibernation = { $sync.IsLaptop -or ((Get-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -eq 0) }
-    Copilot     = { ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot') -eq 1) -and -not ($sync.AppxNames | Where-Object { $_ -like '*Copilot*' }) }
-    BgApps      = { (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled') -eq 1 }
-    Location    = { (Get-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value') -eq 'Deny' }
+# Convierte un valor del JSON en codigo PowerShell ('texto', 123, $null)
+function ConvertTo-PSLiteral {
+    param($v)
+    if ($null -eq $v) { return '$null' }
+    if ($v -is [string]) { return "'" + $v.Replace("'", "''") + "'" }
+    if ($v -is [bool]) { if ($v) { return '$true' } else { return '$false' } }
+    return "$v"
 }
+function Get-RegWriteCode {
+    param($r, $value)
+    $type = if ($r.Type) { $r.Type } else { 'DWord' }
+    if ($null -eq $value) { return "Remove-Reg $(ConvertTo-PSLiteral $r.Path) $(ConvertTo-PSLiteral $r.Name)" }
+    return "Set-Reg $(ConvertTo-PSLiteral $r.Path) $(ConvertTo-PSLiteral $r.Name) $(ConvertTo-PSLiteral $value) '$type'"
+}
+
+# ---------- Ajustes ----------
+# Cada ajuste puede tener:
+#   Registry   -> valores a escribir (Value) y a restaurar al deshacer (Original; null = borrar)
+#   Script     -> codigo extra al aplicar;  UndoScript -> codigo extra al deshacer
+#   Test       -> como saber si ya esta aplicado (si no hay, se comprueban los valores de Registry)
+#   DesktopOnly-> se salta en portatiles;   Reboot -> necesita reiniciar
+$Tweaks = @(foreach ($d in $PKData['tweaks']) {
+    $regs = @($d.Registry | Where-Object { $_ })
+    $run  = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Value })
+    $undo = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Original })
+    if ($d.Script) { $run += $d.Script } elseif ($regs) { $run += "Write-Log '   [OK] $($d.Name)'" }
+    if ($d.UndoScript) { $undo += $d.UndoScript } elseif ($regs) { $undo += "Write-Log '   [OK] $($d.Name) restaurado'" }
+    $runCode = $run -join "`n"
+    if ($d.DesktopOnly) { $runCode = "if (Test-Laptop) { Write-Log '   [--] Es un portatil: se omite' } else {`n$runCode`n}" }
+    $test = $null
+    if ($d.Test) { $test = $d.Test }
+    elseif ($regs) { $test = ($regs | ForEach-Object { "((Get-Reg $(ConvertTo-PSLiteral $_.Path) $(ConvertTo-PSLiteral $_.Name)) -eq $(ConvertTo-PSLiteral $_.Value))" }) -join ' -and ' }
+    if ($test -and $d.DesktopOnly) { $test = "`$sync.IsLaptop -or ($test)" }
+    [pscustomobject]@{
+        Id = $d.Id; Sec = $d.Section; Icon = $I[$d.Icon]; Rec = [bool]$d.Recommended; Reboot = [bool]$d.Reboot
+        Name = $d.Name; Title = $d.Title; Desc = $d.Description
+        Run  = [scriptblock]::Create($runCode)
+        Undo = [scriptblock]::Create(($undo -join "`n"))
+        Test = $(if ($test) { [scriptblock]::Create($test) } else { $null })
+    }
+})
+$TweakTests = @{}
+foreach ($tw in $Tweaks) { if ($tw.Test) { $TweakTests[$tw.Id] = $tw.Test } }
 # Ajustes que no se ven del todo hasta reiniciar
-$TweakReboot = 'Widgets','Ads','Copilot','ReservedStorage','Hibernation','Telemetry'
+$TweakReboot = @($Tweaks | Where-Object Reboot | ForEach-Object Id)
 
 # Devuelve Id -> $true/$false (ajuste ya aplicado). No toca la ventana.
 function Get-AppliedMap {
@@ -353,94 +592,46 @@ function Get-AppliedMap {
     return $m
 }
 
-# Perfiles de la pagina Inicio
-$Profiles = @(
-    [pscustomobject]@{ Id='Gaming';   Icon=$I.Game;  Title='Gaming';     Desc='M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.'
-        Ids=@('RestorePoint','Ads','GameDVR','Power','Hibernation','Edge','Temp') }
-    [pscustomobject]@{ Id='Privacy';  Icon=$I.Lock;  Title='Privacidad'; Desc='Menos datos a Microsoft y cero publicidad.'
-        Ids=@('RestorePoint','Ads','Telemetry','Widgets','DeliveryOpt','Edge') }
-    [pscustomobject]@{ Id='Clean';    Icon=$I.Trash; Title='Limpieza';   Desc='Fuera apps de relleno, anuncios y basura.'
-        Ids=@('RestorePoint','Bloat','Ads','Widgets','Temp') }
-    [pscustomobject]@{ Id='Full';     Icon=$I.Star;  Title='Completo';   Desc='Todo lo recomendado, sin los ajustes avanzados.'
-        Ids=@($Tweaks | Where-Object Rec | ForEach-Object Id) }
-)
+# ---------- Perfiles de la pagina Inicio ----------
+$Profiles = @(foreach ($d in $PKData['profiles']) {
+    $ids = if ($d.Tweaks -is [string]) { @($Tweaks | Where-Object Rec | ForEach-Object Id) } else { @($d.Tweaks) }
+    [pscustomobject]@{ Id = $d.Id; Icon = $I[$d.Icon]; Title = $d.Title; Desc = $d.Description; Ids = $ids }
+})
 
-# ============================================================
-#  PREFERENCIAS (interruptores, se aplican al momento)
-# ============================================================
-$Prefs = @(
-    [pscustomobject]@{ Id='DarkTheme'; Icon=$I.Color; Explorer=$false; Title='Tema oscuro'; Desc='Windows y las apps en modo oscuro.'
-        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme') -eq 0 }
-        Set={ param($on) $v = if ($on) { 0 } else { 1 }
-              Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme' $v
-              Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'SystemUsesLightTheme' $v } }
-    [pscustomobject]@{ Id='Transparency'; Icon=$I.Color; Explorer=$false; Title='Transparencias'; Desc='Inicio y barra de tareas transl&#250;cidos. Apagado gasta algo menos.'
-        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency') -ne 0 }
-        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' ([int]$on) } }
-    [pscustomobject]@{ Id='FileExt'; Icon=$I.Eye; Explorer=$true; Title='Ver extensiones de archivo'; Desc='Muestra .exe, .pdf, .jpg... As&#237; ves si un archivo es un programa.'
-        Get={ (Get-Reg $ADV 'HideFileExt') -eq 0 }
-        Set={ param($on) Set-Reg $ADV 'HideFileExt' ([int](-not $on)) } }
-    [pscustomobject]@{ Id='Hidden'; Icon=$I.Eye; Explorer=$true; Title='Ver archivos ocultos'; Desc='Muestra archivos y carpetas ocultos en el Explorador.'
-        Get={ (Get-Reg $ADV 'Hidden') -eq 1 }
-        Set={ param($on) Set-Reg $ADV 'Hidden' $(if ($on) { 1 } else { 2 }) } }
-    [pscustomobject]@{ Id='GameMode'; Icon=$I.Game; Explorer=$false; Title='Modo de juego'; Desc='Windows da prioridad al juego mientras juegas.'
-        Get={ (Get-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') -ne 0 }
-        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' ([int]$on) } }
-    [pscustomobject]@{ Id='Bing'; Icon=$I.Search; Explorer=$true; Title='Bing en el buscador'; Desc='Apagado: Inicio solo busca en tu PC y no manda lo que escribes a internet.'
-        Get={ ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions') -ne 1) -and ((Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled') -ne 0) }
-        Set={ param($on)
-              if ($on) { Remove-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions'; Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 1 }
-              else { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1; Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0 } } }
-    [pscustomobject]@{ Id='StartRec'; Icon=$I.Star; Explorer=$true; Title='Recomendaciones en Inicio'; Desc='Apps y sugerencias recomendadas en el men&#250; Inicio.'
-        Get={ (Get-Reg $ADV 'Start_IrisRecommendations') -ne 0 }
-        Set={ param($on) Set-Reg $ADV 'Start_IrisRecommendations' ([int]$on) } }
-    [pscustomobject]@{ Id='TaskbarCenter'; Icon=$I.Window; Explorer=$true; Title='Barra de tareas centrada'; Desc='Apagado: iconos a la izquierda, como en Windows 10.'
-        Get={ (Get-Reg $ADV 'TaskbarAl') -ne 0 }
-        Set={ param($on) Set-Reg $ADV 'TaskbarAl' ([int]$on) } }
-    [pscustomobject]@{ Id='EndTask'; Icon=$I.Window; Explorer=$true; Title='Finalizar tarea en la barra'; Desc='Cierra programas colgados con clic derecho en la barra de tareas.'
-        Get={ (Get-Reg "$ADV\TaskbarDeveloperSettings" 'TaskbarEndTask') -eq 1 }
-        Set={ param($on) Set-Reg "$ADV\TaskbarDeveloperSettings" 'TaskbarEndTask' ([int]$on) } }
-    [pscustomobject]@{ Id='Seconds'; Icon=$I.Clock; Explorer=$true; Title='Segundos en el reloj'; Desc='Muestra los segundos en el reloj de la barra de tareas.'
-        Get={ (Get-Reg $ADV 'ShowSecondsInSystemClock') -eq 1 }
-        Set={ param($on) Set-Reg $ADV 'ShowSecondsInSystemClock' ([int]$on) } }
-    [pscustomobject]@{ Id='MouseAccel'; Icon=$I.Mouse; Explorer=$false; Title='Aceleraci&#243;n del rat&#243;n'; Desc='Para jugar se suele apagar. Se aplica al cerrar sesi&#243;n.'
-        Get={ (Get-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed') -eq '1' }
-        Set={ param($on)
-              if ($on) { $s='1'; $t1='6'; $t2='10' } else { $s='0'; $t1='0'; $t2='0' }
-              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed' $s 'String'
-              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold1' $t1 'String'
-              Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' $t2 'String' } }
-    [pscustomobject]@{ Id='NumLock'; Icon=$I.Keyboard; Explorer=$false; Title='Bloq Num al encender'; Desc='El teclado num&#233;rico empieza activado.'
-        Get={ $v = Get-Reg 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators'; try { ([int64]$v -band 2) -ne 0 } catch { $false } }
-        Set={ param($on) Set-Reg 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators' $(if ($on) { '2' } else { '0' }) 'String' } }
-    [pscustomobject]@{ Id='StickyKeys'; Icon=$I.Keyboard; Explorer=$false; Title='Aviso de 5x May&#250;s'; Desc='El aviso de Teclas especiales que salta en mitad de los juegos.'
-        Get={ $v = Get-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags'; try { ([int]$v -band 4) -ne 0 } catch { $true } }
-        Set={ param($on) Set-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' $(if ($on) { '510' } else { '506' }) 'String' } }
-    [pscustomobject]@{ Id='SpotlightIcon'; Icon=$I.Photo; Explorer=$true; Title='Icono de Spotlight en el escritorio'; Desc='El icono &quot;M&#225;s informaci&#243;n sobre esta imagen&quot; que pone Windows Spotlight.'
-        Get={ (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel' '{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}') -ne 1 }
-        Set={ param($on) Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel' '{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}' ([int](-not $on)) } }
-    [pscustomobject]@{ Id='HAGS'; Icon=$I.Bolt; Explorer=$false; Title='Programaci&#243;n de GPU acelerada'; Desc='La gr&#225;fica organiza su propio trabajo (HAGS). Puede bajar algo la latencia. Requiere reiniciar.'
-        Get={ (Get-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode') -eq 2 }
-        Set={ param($on) Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' $(if ($on) { 2 } else { 1 }); Write-Log "   (reinicia el PC para que se aplique)" } }
-)
+# ---------- Preferencias (interruptores) ----------
+# Registry: On = valor encendido, Off = apagado (null = borrar el valor)
+# DefaultOn: como esta Windows si el valor no existe.  Get: prueba propia (opcional)
+$Prefs = @(foreach ($d in $PKData['prefs']) {
+    $regs = @($d.Registry)
+    $setCode = "param(`$on)`n" + (($regs | ForEach-Object { "if (`$on) { $(Get-RegWriteCode $_ $_.On) } else { $(Get-RegWriteCode $_ $_.Off) }" }) -join "`n")
+    if ($d.Note) { $setCode += "`nWrite-Log '   $($d.Note)'" }
+    if ($d.Get) { $getCode = $d.Get }
+    else {
+        $getCode = ($regs | ForEach-Object {
+            $ifNull = if (($null -eq $_.On) -or $d.DefaultOn) { '$true' } else { '$false' }
+            "`$(`$v = Get-Reg $(ConvertTo-PSLiteral $_.Path) $(ConvertTo-PSLiteral $_.Name); if (`$null -eq `$v) { $ifNull } else { `$v -eq $(ConvertTo-PSLiteral $_.On) })"
+        }) -join ' -and '
+    }
+    [pscustomobject]@{
+        Id = $d.Id; Icon = $I[$d.Icon]; Explorer = [bool]$d.Explorer; Title = $d.Title; Desc = $d.Description
+        Get = [scriptblock]::Create($getCode); Set = [scriptblock]::Create($setCode)
+    }
+})
+
+# ---------- Programas (winget) ----------
+# Match = expresion para reconocerlo en la lista de programas de Windows si winget no lo identifica
+$Apps = @(foreach ($d in $PKData['apps']) { [pscustomobject]@{ Cat = $d.Category; Name = $d.Name; Id = $d.Id; Match = $d.Match } })
+
+# ---------- Funciones de Windows ----------
+$Features = @(foreach ($d in $PKData['features']) { [pscustomobject]@{ Id = $d.Id; Icon = $I[$d.Icon]; Names = @($d.Names); Title = $d.Title; Desc = $d.Description } })
+
+# ---------- Consejos de la pagina Arranque ----------
+$StartupHints = @(foreach ($d in $PKData['startup-hints']) { @{ Rx = $d.Match; Hint = $d.Hint } })
 
 # ============================================================
 #  ARRANQUE (programas que se abren con Windows)
 # ============================================================
-$StartupHints = @(
-    @{ Rx='SecurityHealth';        Hint='Icono del antivirus de Windows. Mejor dejarlo activado.' }
-    @{ Rx='Vanguard';              Hint='Antitrampas de Riot. Necesario para Valorant y LoL.' }
-    @{ Rx='RiotClient';            Hint='Cliente de Riot. Se puede abrir a mano al jugar.' }
-    @{ Rx='OneDrive';              Hint='Sincroniza con la nube de Microsoft. Si no la usas, desact&#237;valo.' }
-    @{ Rx='Steam';                 Hint='Puedes abrir Steam a mano cuando vayas a jugar.' }
-    @{ Rx='Discord';               Hint='Puedes abrir Discord a mano cuando lo necesites.' }
-    @{ Rx='EdgeAutoLaunch';        Hint='Edge abri&#233;ndose solo por detr&#225;s. Desact&#237;valo.' }
-    @{ Rx='GoogleUpdater';         Hint='Actualiza Chrome. Es peque&#241;o: mejor dejarlo.' }
-    @{ Rx='GoogleDrive';           Hint='Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo.' }
-    @{ Rx='LGHUB|Razer|iCUE|Corsair'; Hint='Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta.' }
-    @{ Rx='Gemini|Copilot';        Hint='Asistente de IA. Se puede abrir a mano.' }
-    @{ Rx='Spotify';               Hint='Puedes abrir Spotify a mano.' }
-)
+# Los consejos ($StartupHints) vienen de config/startup-hints.json
 function Get-StartupEntries {
     $list = New-Object System.Collections.ArrayList
     $sources = @(
@@ -478,53 +669,7 @@ function Set-StartupEntry($entry, [bool]$on) {
 # ============================================================
 #  PROGRAMAS (winget)
 # ============================================================
-# Match = expresion para reconocerlo en la lista de programas de Windows si winget no lo identifica
-$Apps = @(
-    [pscustomobject]@{ Cat='Navegadores';   Name='Google Chrome';     Id='Google.Chrome';                   Match='Google Chrome' }
-    [pscustomobject]@{ Cat='Navegadores';   Name='Firefox';           Id='Mozilla.Firefox';                 Match='Mozilla Firefox' }
-    [pscustomobject]@{ Cat='Navegadores';   Name='Brave';             Id='Brave.Brave';                     Match='^Brave' }
-    [pscustomobject]@{ Cat='Navegadores';   Name='Opera GX';          Id='Opera.OperaGX';                   Match='Opera GX' }
-    [pscustomobject]@{ Cat='Navegadores';   Name='Vivaldi';           Id='Vivaldi.Vivaldi';                 Match='^Vivaldi' }
-    [pscustomobject]@{ Cat='Juegos';        Name='Steam';             Id='Valve.Steam';                     Match='^Steam$' }
-    [pscustomobject]@{ Cat='Juegos';        Name='Epic Games';        Id='EpicGames.EpicGamesLauncher';     Match='Epic Games Launcher' }
-    [pscustomobject]@{ Cat='Juegos';        Name='GOG Galaxy';        Id='GOG.Galaxy';                      Match='GOG GALAXY' }
-    [pscustomobject]@{ Cat='Juegos';        Name='Ubisoft Connect';   Id='Ubisoft.Connect';                 Match='Ubisoft Connect' }
-    [pscustomobject]@{ Cat='Juegos';        Name='EA app';            Id='ElectronicArts.EADesktop';        Match='^EA app' }
-    [pscustomobject]@{ Cat='Comunicacion';  Name='Discord';           Id='Discord.Discord';                 Match='^Discord$' }
-    [pscustomobject]@{ Cat='Comunicacion';  Name='Zoom';              Id='Zoom.Zoom';                       Match='^Zoom' }
-    [pscustomobject]@{ Cat='Comunicacion';  Name='Thunderbird';       Id='Mozilla.Thunderbird';             Match='Thunderbird' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='OBS Studio';        Id='OBSProject.OBSStudio';            Match='OBS Studio' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='VLC';               Id='VideoLAN.VLC';                    Match='VLC media player' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='Audacity';          Id='Audacity.Audacity';               Match='^Audacity' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='HandBrake';         Id='HandBrake.HandBrake';             Match='^HandBrake' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='GIMP';              Id='GIMP.GIMP.3';                     Match='^GIMP' }
-    [pscustomobject]@{ Cat='Multimedia';    Name='Krita';             Id='KDE.Krita';                       Match='^Krita' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='7-Zip';             Id='7zip.7zip';                       Match='^7-Zip' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='Everything';        Id='voidtools.Everything';            Match='^Everything' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='PowerToys';         Id='Microsoft.PowerToys';             Match='PowerToys' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='ShareX';            Id='ShareX.ShareX';                   Match='^ShareX' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='qBittorrent';       Id='qBittorrent.qBittorrent';         Match='^qBittorrent' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='Bitwarden';         Id='Bitwarden.Bitwarden';             Match='^Bitwarden' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='TreeSize Free';     Id='JAMSoftware.TreeSize.Free';       Match='TreeSize' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='WinDirStat';        Id='WinDirStat.WinDirStat';           Match='WinDirStat' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='Revo Uninstaller';  Id='RevoUninstaller.RevoUninstaller'; Match='Revo Uninstaller' }
-    [pscustomobject]@{ Cat='Utilidades';    Name='Malwarebytes';      Id='Malwarebytes.Malwarebytes';       Match='^Malwarebytes' }
-    [pscustomobject]@{ Cat='Hardware';      Name='CPU-Z';             Id='CPUID.CPU-Z';                     Match='CPU-Z' }
-    [pscustomobject]@{ Cat='Hardware';      Name='HWiNFO';            Id='REALiX.HWiNFO';                   Match='HWiNFO' }
-    [pscustomobject]@{ Cat='Hardware';      Name='CrystalDiskInfo';   Id='CrystalDewWorld.CrystalDiskInfo'; Match='CrystalDiskInfo' }
-    [pscustomobject]@{ Cat='Hardware';      Name='MSI Afterburner';   Id='Guru3D.Afterburner';              Match='MSI Afterburner' }
-    [pscustomobject]@{ Cat='Programacion';  Name='VS Code';           Id='Microsoft.VisualStudioCode';      Match='Visual Studio Code' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Git';               Id='Git.Git';                         Match='^Git( version|$)' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Node.js LTS';       Id='OpenJS.NodeJS.LTS';               Match='^Node\.js' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Python 3.13';       Id='Python.Python.3.13';              Match='^Python 3\.13' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Notepad++';         Id='Notepad++.Notepad++';             Match='^Notepad\+\+' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Windows Terminal';  Id='Microsoft.WindowsTerminal';       Match='^Microsoft\.WindowsTerminal$' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Docker Desktop';    Id='Docker.DockerDesktop';            Match='^Docker Desktop' }
-    [pscustomobject]@{ Cat='Programacion';  Name='Postman';           Id='Postman.Postman';                 Match='^Postman' }
-    [pscustomobject]@{ Cat='Programacion';  Name='JetBrains Toolbox'; Id='JetBrains.Toolbox';               Match='JetBrains Toolbox' }
-    [pscustomobject]@{ Cat='Productividad'; Name='Obsidian';          Id='Obsidian.Obsidian';               Match='^Obsidian' }
-    [pscustomobject]@{ Cat='Productividad'; Name='Notion';            Id='Notion.Notion';                   Match='^Notion' }
-)
+# La lista ($Apps) viene de config/apps.json
 
 $WingetTpl = @'
 & winget install --id '{0}' -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
@@ -711,16 +856,7 @@ function Get-HwInfo {
 # ============================================================
 #  FUNCIONES DE WINDOWS (caracteristicas opcionales)
 # ============================================================
-$Features = @(
-    [pscustomobject]@{ Id='WSL'; Icon=$I.Pc; Names=@('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform'); Title='WSL (Linux dentro de Windows)'
-        Desc='Para programar con herramientas de Linux. Tras reiniciar, abre PowerShell y escribe: wsl --install -d Ubuntu' }
-    [pscustomobject]@{ Id='Sandbox'; Icon=$I.Shield; Names=@('Containers-DisposableClientVM'); Title='Windows Sandbox'
-        Desc='Un Windows desechable para probar programas (o PKTools) sin riesgo. Solo en Windows Pro.' }
-    [pscustomobject]@{ Id='HyperV'; Icon=$I.Window; Names=@('Microsoft-Hyper-V-All'); Title='Hyper-V'
-        Desc='M&#225;quinas virtuales de Microsoft. Algunos emuladores y antitrampas antiguos no se llevan bien con &#233;l.' }
-    [pscustomobject]@{ Id='NetFx3'; Icon=$I.Apps; Names=@('NetFx3'); Title='.NET Framework 3.5'
-        Desc='Lo piden algunos juegos y programas antiguos. Se descarga de Windows Update.' }
-)
+# La lista ($Features) viene de config/features.json
 $FeatScanCode = "`$names = @('" + ((@($Features | ForEach-Object { $_.Names }) | Select-Object -Unique) -join "','") + "')`n" + @'
 $st = @{}
 foreach ($n in $names) {
@@ -1898,6 +2034,11 @@ $W.Add_ContentRendered({
         try { $sync.UpdTask = (New-Object System.Net.WebClient).DownloadStringTaskAsync("$($ScriptUrl)?nc=$(Get-Random)") } catch {}
     }
 })
+# Prueba automatica (GitHub Actions): la ventana se construye entera pero no se muestra
+if ($env:PKTOOLS_SMOKETEST) {
+    Write-Host "SMOKE OK: ventana construida ($($Tweaks.Count) ajustes, $($Prefs.Count) preferencias, $($Apps.Count) programas, $($Tools.Count) herramientas)"
+    return
+}
 $sync.Timer.Start()
 Write-Log "$AppName v$AppVersion listo."
 Write-Log "Si algo va mal: Windows > 'Recuperacion' > 'Abrir Restaurar sistema' > 'Antes de PKTools'."

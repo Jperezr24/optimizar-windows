@@ -1,0 +1,45 @@
+name: Publicar version
+
+# Se ejecuta al crear una etiqueta vX.Y (tools\Publish-GitHub.ps1 -Version la crea)
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Crear release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar que la etiqueta coincide con la version del programa
+        shell: powershell
+        run: |
+          $v = [regex]::Match((Get-Content Optimizar-Windows.ps1 -Raw), "\`$AppVersion = '([^']+)'").Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "La etiqueta $env:GITHUB_REF_NAME no coincide con AppVersion $v" }
+          Write-Host "Version $v"
+
+      - name: Ejecutar pruebas
+        shell: powershell
+        run: .\tests\Test-PKTools.ps1
+
+      - name: Crear la release con el script
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag  = $env:GITHUB_REF_NAME
+          $repo = $env:GITHUB_REPOSITORY
+          $notes = @"
+          Para usar exactamente esta version (no cambia aunque salgan otras):
+
+              irm https://raw.githubusercontent.com/$repo/$tag/Optimizar-Windows.ps1 | iex
+
+          Para usar siempre la ultima:
+
+              irm https://raw.githubusercontent.com/$repo/main/Optimizar-Windows.ps1 | iex
+          "@
+          gh release create $tag Optimizar-Windows.ps1 --title "PKTools $tag" --notes $notes

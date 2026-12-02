@@ -1,0 +1,10 @@
+[
+  { "Id": "Gaming",  "Icon": "Game",  "Title": "Gaming",     "Description": "M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.",
+    "Tweaks": [ "RestorePoint", "Ads", "GameDVR", "Power", "Hibernation", "Edge", "Temp" ] },
+  { "Id": "Privacy", "Icon": "Lock",  "Title": "Privacidad", "Description": "Menos datos a Microsoft y cero publicidad.",
+    "Tweaks": [ "RestorePoint", "Ads", "Telemetry", "Widgets", "DeliveryOpt", "Edge" ] },
+  { "Id": "Clean",   "Icon": "Trash", "Title": "Limpieza",   "Description": "Fuera apps de relleno, anuncios y basura.",
+    "Tweaks": [ "RestorePoint", "Bloat", "Ads", "Widgets", "Temp" ] },
+  { "Id": "Full",    "Icon": "Star",  "Title": "Completo",   "Description": "Todo lo recomendado, sin los ajustes avanzados.",
+    "Tweaks": "Recommended" }
+]

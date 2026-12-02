@@ -1,0 +1,14 @@
+[
+  { "Match": "SecurityHealth",            "Hint": "Icono del antivirus de Windows. Mejor dejarlo activado." },
+  { "Match": "Vanguard",                  "Hint": "Antitrampas de Riot. Necesario para Valorant y LoL." },
+  { "Match": "RiotClient",                "Hint": "Cliente de Riot. Se puede abrir a mano al jugar." },
+  { "Match": "OneDrive",                  "Hint": "Sincroniza con la nube de Microsoft. Si no la usas, desact&#237;valo." },
+  { "Match": "Steam",                     "Hint": "Puedes abrir Steam a mano cuando vayas a jugar." },
+  { "Match": "Discord",                   "Hint": "Puedes abrir Discord a mano cuando lo necesites." },
+  { "Match": "EdgeAutoLaunch",            "Hint": "Edge abri&#233;ndose solo por detr&#225;s. Desact&#237;valo." },
+  { "Match": "GoogleUpdater",             "Hint": "Actualiza Chrome. Es peque&#241;o: mejor dejarlo." },
+  { "Match": "GoogleDrive",               "Hint": "Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo." },
+  { "Match": "LGHUB|Razer|iCUE|Corsair",  "Hint": "Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta." },
+  { "Match": "Gemini|Copilot",            "Hint": "Asistente de IA. Se puede abrir a mano." },
+  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." }
+]

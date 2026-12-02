@@ -1,0 +1,14 @@
+[
+  { "Id": "WSL", "Icon": "Pc", "Names": [ "Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform" ],
+    "Title": "WSL (Linux dentro de Windows)",
+    "Description": "Para programar con herramientas de Linux. Tras reiniciar, abre PowerShell y escribe: wsl --install -d Ubuntu" },
+  { "Id": "Sandbox", "Icon": "Shield", "Names": [ "Containers-DisposableClientVM" ],
+    "Title": "Windows Sandbox",
+    "Description": "Un Windows desechable para probar programas (o PKTools) sin riesgo. Solo en Windows Pro." },
+  { "Id": "HyperV", "Icon": "Window", "Names": [ "Microsoft-Hyper-V-All" ],
+    "Title": "Hyper-V",
+    "Description": "M&#225;quinas virtuales de Microsoft. Algunos emuladores y antitrampas antiguos no se llevan bien con &#233;l." },
+  { "Id": "NetFx3", "Icon": "Apps", "Names": [ "NetFx3" ],
+    "Title": ".NET Framework 3.5",
+    "Description": "Lo piden algunos juegos y programas antiguos. Se descarga de Windows Update." }
+]

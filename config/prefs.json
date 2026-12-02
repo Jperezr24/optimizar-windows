@@ -1,0 +1,114 @@
+[
+  {
+    "Id": "DarkTheme", "Icon": "Color", "Explorer": false, "DefaultOn": false,
+    "Title": "Tema oscuro", "Description": "Windows y las apps en modo oscuro.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "AppsUseLightTheme", "On": 0, "Off": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "SystemUsesLightTheme", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "Transparency", "Icon": "Color", "Explorer": false, "DefaultOn": true,
+    "Title": "Transparencias", "Description": "Inicio y barra de tareas transl&#250;cidos. Apagado gasta algo menos.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "Name": "EnableTransparency", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "FileExt", "Icon": "Eye", "Explorer": true, "DefaultOn": false,
+    "Title": "Ver extensiones de archivo", "Description": "Muestra .exe, .pdf, .jpg... As&#237; ves si un archivo es un programa.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "HideFileExt", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "Hidden", "Icon": "Eye", "Explorer": true, "DefaultOn": false,
+    "Title": "Ver archivos ocultos", "Description": "Muestra archivos y carpetas ocultos en el Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Hidden", "On": 1, "Off": 2 }
+    ]
+  },
+  {
+    "Id": "GameMode", "Icon": "Game", "Explorer": false, "DefaultOn": true,
+    "Title": "Modo de juego", "Description": "Windows da prioridad al juego mientras juegas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\GameBar", "Name": "AutoGameModeEnabled", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "Bing", "Icon": "Search", "Explorer": true, "DefaultOn": true,
+    "Title": "Bing en el buscador", "Description": "Apagado: Inicio solo busca en tu PC y no manda lo que escribes a internet.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer", "Name": "DisableSearchBoxSuggestions", "On": null, "Off": 1 },
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "Name": "BingSearchEnabled", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "StartRec", "Icon": "Star", "Explorer": true, "DefaultOn": true,
+    "Title": "Recomendaciones en Inicio", "Description": "Apps y sugerencias recomendadas en el men&#250; Inicio.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "Start_IrisRecommendations", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "TaskbarCenter", "Icon": "Window", "Explorer": true, "DefaultOn": true,
+    "Title": "Barra de tareas centrada", "Description": "Apagado: iconos a la izquierda, como en Windows 10.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "TaskbarAl", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "EndTask", "Icon": "Window", "Explorer": true, "DefaultOn": false,
+    "Title": "Finalizar tarea en la barra", "Description": "Cierra programas colgados con clic derecho en la barra de tareas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", "Name": "TaskbarEndTask", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "Seconds", "Icon": "Clock", "Explorer": true, "DefaultOn": false,
+    "Title": "Segundos en el reloj", "Description": "Muestra los segundos en el reloj de la barra de tareas.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "Name": "ShowSecondsInSystemClock", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "MouseAccel", "Icon": "Mouse", "Explorer": false, "DefaultOn": true,
+    "Title": "Aceleraci&#243;n del rat&#243;n", "Description": "Para jugar se suele apagar. Se aplica al cerrar sesi&#243;n.",
+    "Registry": [
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseSpeed", "On": "1", "Off": "0", "Type": "String" },
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseThreshold1", "On": "6", "Off": "0", "Type": "String" },
+      { "Path": "HKCU:\\Control Panel\\Mouse", "Name": "MouseThreshold2", "On": "10", "Off": "0", "Type": "String" }
+    ]
+  },
+  {
+    "Id": "NumLock", "Icon": "Keyboard", "Explorer": false, "DefaultOn": false,
+    "Title": "Bloq Num al encender", "Description": "El teclado num&#233;rico empieza activado.",
+    "Registry": [
+      { "Path": "Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard", "Name": "InitialKeyboardIndicators", "On": "2", "Off": "0", "Type": "String" }
+    ],
+    "Get": "$v = Get-Reg 'Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\Keyboard' 'InitialKeyboardIndicators'; try { ([int64]$v -band 2) -ne 0 } catch { $false }"
+  },
+  {
+    "Id": "StickyKeys", "Icon": "Keyboard", "Explorer": false, "DefaultOn": true,
+    "Title": "Aviso de 5x May&#250;s", "Description": "El aviso de Teclas especiales que salta en mitad de los juegos.",
+    "Registry": [
+      { "Path": "HKCU:\\Control Panel\\Accessibility\\StickyKeys", "Name": "Flags", "On": "510", "Off": "506", "Type": "String" }
+    ],
+    "Get": "$v = Get-Reg 'HKCU:\\Control Panel\\Accessibility\\StickyKeys' 'Flags'; try { ([int]$v -band 4) -ne 0 } catch { $true }"
+  },
+  {
+    "Id": "SpotlightIcon", "Icon": "Photo", "Explorer": true, "DefaultOn": true,
+    "Title": "Icono de Spotlight en el escritorio", "Description": "El icono &quot;M&#225;s informaci&#243;n sobre esta imagen&quot; que pone Windows Spotlight.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel", "Name": "{2cc5ca98-6485-489b-8e9f-d9b0e8cbbfb6}", "On": 0, "Off": 1 }
+    ]
+  },
+  {
+    "Id": "HAGS", "Icon": "Bolt", "Explorer": false, "DefaultOn": false,
+    "Title": "Programaci&#243;n de GPU acelerada", "Description": "La gr&#225;fica organiza su propio trabajo (HAGS). Puede bajar algo la latencia. Requiere reiniciar.",
+    "Registry": [
+      { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "Name": "HwSchMode", "On": 2, "Off": 1 }
+    ],
+    "Note": "(reinicia el PC para que se aplique)"
+  }
+]
