@@ -9,19 +9,42 @@
 #  - Pide administrador solo
 #  - Crea punto de restauracion antes de tocar nada
 #  - No desinstala Edge ni toca Windows Update ni el antivirus
+#
+#  Modo automatico (sin ventana):
+#      .\Optimizar-Windows.ps1 -Perfil Gaming
+#      .\Optimizar-Windows.ps1 -Config .\mi-pc.pktools.json -Reiniciar
+#      & ([scriptblock]::Create((irm <URL>))) -Perfil Completo
+#  Perfiles: Gaming, Privacidad, Limpieza, Completo
 # ============================================================
+param(
+    [ValidateSet('Gaming', 'Privacidad', 'Limpieza', 'Completo')]
+    [string]$Perfil,
+    [string]$Config,
+    [switch]$Reiniciar
+)
 
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.2'
+$AppVersion = '2.3'
 $ScriptUrl  = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
+$RepoUrl    = 'https://github.com/Jperezr24/optimizar-windows'
+$LocalScript = $PSCommandPath
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+if ($Config) { $Config = [IO.Path]::GetFullPath($Config) }
 
 # ---------- Administrador + Windows PowerShell 5.1 ----------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
+    $cliArgs = ''
+    if ($Perfil)    { $cliArgs += " -Perfil $Perfil" }
+    if ($Config)    { $cliArgs += " -Config '$Config'" }
+    if ($Reiniciar) { $cliArgs += ' -Reiniciar' }
+    $keep = if ($Perfil -or $Config) { '-NoExit ' } else { '' }
     if ($PSCommandPath) {
-        $relaunch = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"$cliArgs"
+    } elseif ($cliArgs) {
+        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm '$ScriptUrl')))$cliArgs`""
     } else {
         $relaunch = "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
     }
@@ -52,7 +75,7 @@ function Update-UI {
 # desde la ventana que desde el hilo de trabajo en segundo plano.
 function Write-Log {
     param([string]$msg)
-    $sync.Queue.Enqueue($msg)
+    if ($sync.Headless) { Write-Host $msg } else { $sync.Queue.Enqueue($msg) }
     try { Add-Content -Path $logFile -Value $msg -ErrorAction Stop } catch {}
 }
 function Set-Reg {
@@ -85,6 +108,7 @@ function New-RestorePoint {
         Write-Log "   [OK] Punto 'Antes de PKTools' creado"
     } catch {
         Write-Log "   [!!] No se pudo crear: $($_.Exception.Message)"
+        if ($sync.Headless) { $sync.RestoreOk = $false; return }
         $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', $AppName, 'YesNo', 'Warning')
         if ("$r" -ne 'Yes') { $sync.RestoreOk = $false }
     }
@@ -316,6 +340,19 @@ $TweakTests = @{
 # Ajustes que no se ven del todo hasta reiniciar
 $TweakReboot = 'Widgets','Ads','Copilot','ReservedStorage','Hibernation','Telemetry'
 
+# Devuelve Id -> $true/$false (ajuste ya aplicado). No toca la ventana.
+function Get-AppliedMap {
+    $sync.AppxNames = @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object Name)
+    $sync.IsLaptop = Test-Laptop
+    $m = @{}
+    foreach ($t in $Tweaks) {
+        $m[$t.Id] = $false
+        $test = $TweakTests[$t.Id]
+        if ($test) { try { $m[$t.Id] = [bool](& $test) } catch {} }
+    }
+    return $m
+}
+
 # Perfiles de la pagina Inicio
 $Profiles = @(
     [pscustomobject]@{ Id='Gaming';   Icon=$I.Game;  Title='Gaming';     Desc='M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.'
@@ -441,26 +478,79 @@ function Set-StartupEntry($entry, [bool]$on) {
 # ============================================================
 #  PROGRAMAS (winget)
 # ============================================================
+# Match = expresion para reconocerlo en la lista de programas de Windows si winget no lo identifica
 $Apps = @(
-    [pscustomobject]@{ Cat='Navegadores';  Name='Google Chrome'; Id='Google.Chrome' }
-    [pscustomobject]@{ Cat='Navegadores';  Name='Firefox';       Id='Mozilla.Firefox' }
-    [pscustomobject]@{ Cat='Navegadores';  Name='Brave';         Id='Brave.Brave' }
-    [pscustomobject]@{ Cat='Juegos';       Name='Steam';         Id='Valve.Steam' }
-    [pscustomobject]@{ Cat='Juegos';       Name='Epic Games';    Id='EpicGames.EpicGamesLauncher' }
-    [pscustomobject]@{ Cat='Juegos';       Name='Discord';       Id='Discord.Discord' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='7-Zip';         Id='7zip.7zip' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='VLC';           Id='VideoLAN.VLC' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='Everything';    Id='voidtools.Everything' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='PowerToys';     Id='Microsoft.PowerToys' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='ShareX';        Id='ShareX.ShareX' }
-    [pscustomobject]@{ Cat='Utilidades';   Name='qBittorrent';   Id='qBittorrent.qBittorrent' }
-    [pscustomobject]@{ Cat='Multimedia';   Name='OBS Studio';    Id='OBSProject.OBSStudio' }
-    [pscustomobject]@{ Cat='Programacion'; Name='VS Code';       Id='Microsoft.VisualStudioCode' }
-    [pscustomobject]@{ Cat='Programacion'; Name='Git';           Id='Git.Git' }
-    [pscustomobject]@{ Cat='Programacion'; Name='Node.js LTS';   Id='OpenJS.NodeJS.LTS' }
-    [pscustomobject]@{ Cat='Programacion'; Name='Python 3.13';   Id='Python.Python.3.13' }
-    [pscustomobject]@{ Cat='Programacion'; Name='Notepad++';     Id='Notepad++.Notepad++' }
+    [pscustomobject]@{ Cat='Navegadores';   Name='Google Chrome';     Id='Google.Chrome';                   Match='Google Chrome' }
+    [pscustomobject]@{ Cat='Navegadores';   Name='Firefox';           Id='Mozilla.Firefox';                 Match='Mozilla Firefox' }
+    [pscustomobject]@{ Cat='Navegadores';   Name='Brave';             Id='Brave.Brave';                     Match='^Brave' }
+    [pscustomobject]@{ Cat='Navegadores';   Name='Opera GX';          Id='Opera.OperaGX';                   Match='Opera GX' }
+    [pscustomobject]@{ Cat='Navegadores';   Name='Vivaldi';           Id='Vivaldi.Vivaldi';                 Match='^Vivaldi' }
+    [pscustomobject]@{ Cat='Juegos';        Name='Steam';             Id='Valve.Steam';                     Match='^Steam$' }
+    [pscustomobject]@{ Cat='Juegos';        Name='Epic Games';        Id='EpicGames.EpicGamesLauncher';     Match='Epic Games Launcher' }
+    [pscustomobject]@{ Cat='Juegos';        Name='GOG Galaxy';        Id='GOG.Galaxy';                      Match='GOG GALAXY' }
+    [pscustomobject]@{ Cat='Juegos';        Name='Ubisoft Connect';   Id='Ubisoft.Connect';                 Match='Ubisoft Connect' }
+    [pscustomobject]@{ Cat='Juegos';        Name='EA app';            Id='ElectronicArts.EADesktop';        Match='^EA app' }
+    [pscustomobject]@{ Cat='Comunicacion';  Name='Discord';           Id='Discord.Discord';                 Match='^Discord$' }
+    [pscustomobject]@{ Cat='Comunicacion';  Name='Zoom';              Id='Zoom.Zoom';                       Match='^Zoom' }
+    [pscustomobject]@{ Cat='Comunicacion';  Name='Thunderbird';       Id='Mozilla.Thunderbird';             Match='Thunderbird' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='OBS Studio';        Id='OBSProject.OBSStudio';            Match='OBS Studio' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='VLC';               Id='VideoLAN.VLC';                    Match='VLC media player' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='Audacity';          Id='Audacity.Audacity';               Match='^Audacity' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='HandBrake';         Id='HandBrake.HandBrake';             Match='^HandBrake' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='GIMP';              Id='GIMP.GIMP.3';                     Match='^GIMP' }
+    [pscustomobject]@{ Cat='Multimedia';    Name='Krita';             Id='KDE.Krita';                       Match='^Krita' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='7-Zip';             Id='7zip.7zip';                       Match='^7-Zip' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='Everything';        Id='voidtools.Everything';            Match='^Everything' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='PowerToys';         Id='Microsoft.PowerToys';             Match='PowerToys' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='ShareX';            Id='ShareX.ShareX';                   Match='^ShareX' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='qBittorrent';       Id='qBittorrent.qBittorrent';         Match='^qBittorrent' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='Bitwarden';         Id='Bitwarden.Bitwarden';             Match='^Bitwarden' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='TreeSize Free';     Id='JAMSoftware.TreeSize.Free';       Match='TreeSize' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='WinDirStat';        Id='WinDirStat.WinDirStat';           Match='WinDirStat' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='Revo Uninstaller';  Id='RevoUninstaller.RevoUninstaller'; Match='Revo Uninstaller' }
+    [pscustomobject]@{ Cat='Utilidades';    Name='Malwarebytes';      Id='Malwarebytes.Malwarebytes';       Match='^Malwarebytes' }
+    [pscustomobject]@{ Cat='Hardware';      Name='CPU-Z';             Id='CPUID.CPU-Z';                     Match='CPU-Z' }
+    [pscustomobject]@{ Cat='Hardware';      Name='HWiNFO';            Id='REALiX.HWiNFO';                   Match='HWiNFO' }
+    [pscustomobject]@{ Cat='Hardware';      Name='CrystalDiskInfo';   Id='CrystalDewWorld.CrystalDiskInfo'; Match='CrystalDiskInfo' }
+    [pscustomobject]@{ Cat='Hardware';      Name='MSI Afterburner';   Id='Guru3D.Afterburner';              Match='MSI Afterburner' }
+    [pscustomobject]@{ Cat='Programacion';  Name='VS Code';           Id='Microsoft.VisualStudioCode';      Match='Visual Studio Code' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Git';               Id='Git.Git';                         Match='^Git( version|$)' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Node.js LTS';       Id='OpenJS.NodeJS.LTS';               Match='^Node\.js' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Python 3.13';       Id='Python.Python.3.13';              Match='^Python 3\.13' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Notepad++';         Id='Notepad++.Notepad++';             Match='^Notepad\+\+' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Windows Terminal';  Id='Microsoft.WindowsTerminal';       Match='^Microsoft\.WindowsTerminal$' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Docker Desktop';    Id='Docker.DockerDesktop';            Match='^Docker Desktop' }
+    [pscustomobject]@{ Cat='Programacion';  Name='Postman';           Id='Postman.Postman';                 Match='^Postman' }
+    [pscustomobject]@{ Cat='Programacion';  Name='JetBrains Toolbox'; Id='JetBrains.Toolbox';               Match='JetBrains Toolbox' }
+    [pscustomobject]@{ Cat='Productividad'; Name='Obsidian';          Id='Obsidian.Obsidian';               Match='^Obsidian' }
+    [pscustomobject]@{ Cat='Productividad'; Name='Notion';            Id='Notion.Notion';                   Match='^Notion' }
 )
+
+$WingetTpl = @'
+& winget install --id '{0}' -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+switch ($LASTEXITCODE) {{
+    0           {{ Write-Log '   [OK] {1} instalado' }}
+    -1978335189 {{ Write-Log '   [--] {1} ya estaba instalado y al dia' }}
+    default     {{ Write-Log "   [!!] {1}: winget devolvio $LASTEXITCODE" }}
+}}
+'@
+
+# Lee que programas estan instalados y cuales tienen actualizacion (lo ejecuta el hilo de trabajo)
+$AppScanCode = @'
+$tmpf = Join-Path $env:TEMP 'pktools-winget.json'
+if (Test-Path $tmpf) { Remove-Item $tmpf -Force -ErrorAction SilentlyContinue }
+& winget export -o $tmpf --source winget --accept-source-agreements --disable-interactivity 2>$null | Out-Null
+$ids = @()
+try { $ids = @((Get-Content $tmpf -Raw | ConvertFrom-Json).Sources | ForEach-Object { $_.Packages } | ForEach-Object PackageIdentifier) } catch {}
+$up = (& winget upgrade --source winget --accept-source-agreements --disable-interactivity 2>$null | Out-String -Width 500)
+$keys = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+          'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+          'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
+$names = @(foreach ($k in $keys) { Get-ItemProperty $k -ErrorAction SilentlyContinue | ForEach-Object DisplayName })
+$names += @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object Name)
+$sync.WgIds = $ids; $sync.WgUpgrade = $up; $sync.InstNames = @($names | Where-Object { $_ })
+Write-Log "   [OK] Programas revisados"
+'@
 
 # ============================================================
 #  HERRAMIENTAS (acciones de un clic)
@@ -522,6 +612,35 @@ $Tools = @(
     [pscustomobject]@{ Id='DiskClean'; Icon=$I.Trash; Btn='Abrir'; Title='Liberador de espacio'
         Desc='La herramienta de Windows para borrar restos de actualizaciones, miniaturas y la papelera.'
         Run={ Start-Process cleanmgr.exe; Write-Log "   [OK] Liberador de espacio abierto" } }
+    [pscustomobject]@{ Id='ResetNet'; Icon=$I.Globe; Btn='Resetear'; Title='Resetear la red'
+        Desc='Si internet va mal o no conecta: reinicia Winsock, TCP/IP y la cach&#233; DNS. Hay que reiniciar el PC despu&#233;s.'
+        Run={
+            netsh winsock reset | Out-Null
+            netsh int ip reset | Out-Null
+            ipconfig /flushdns | Out-Null
+            Write-Log "   [OK] Red reseteada (Winsock, TCP/IP y cache DNS). Reinicia el PC."
+        } }
+    [pscustomobject]@{ Id='FixWU'; Icon=$I.Refresh; Btn='Reparar'; Title='Reparar Windows Update'
+        Desc='Si las actualizaciones se atascan o dan error: para el servicio, vac&#237;a su cach&#233; y lo vuelve a arrancar.'
+        Run={
+            $svcs = 'wuauserv', 'bits', 'cryptsvc', 'msiserver'
+            foreach ($s in $svcs) { Stop-Service $s -Force -ErrorAction SilentlyContinue }
+            foreach ($d in "$env:windir\SoftwareDistribution", "$env:windir\System32\catroot2") {
+                if (Test-Path "$d.old") { Remove-Item "$d.old" -Recurse -Force -ErrorAction SilentlyContinue }
+                if (Test-Path $d) {
+                    try { Rename-Item $d "$(Split-Path $d -Leaf).old" -ErrorAction Stop; Write-Log "   [OK] Cache vaciada: $d" }
+                    catch { Write-Log "   [!!] No se pudo vaciar $d : $($_.Exception.Message)" }
+                }
+            }
+            foreach ($s in $svcs) { Start-Service $s -ErrorAction SilentlyContinue }
+            Write-Log "   [OK] Windows Update reiniciado. Vuelve a buscar actualizaciones."
+        } }
+    [pscustomobject]@{ Id='Export'; Icon=$I.Save; Btn='Exportar'; UI=$true; Title='Exportar mi configuraci&#243;n'
+        Desc='Guarda en un archivo tus ajustes aplicados, tus preferencias y tus programas, para dejar otro PC igual que este.'
+        Run={ Export-PKConfig } }
+    [pscustomobject]@{ Id='Import'; Icon=$I.Undo; Btn='Importar'; UI=$true; Title='Importar configuraci&#243;n'
+        Desc='Abre un archivo .pktools.json y aplica en este PC lo que falte: ajustes, preferencias y programas. Antes ver&#225;s un resumen.'
+        Run={ Import-PKConfig } }
 )
 
 # ============================================================
@@ -590,9 +709,106 @@ function Get-HwInfo {
 }
 
 # ============================================================
+#  FUNCIONES DE WINDOWS (caracteristicas opcionales)
+# ============================================================
+$Features = @(
+    [pscustomobject]@{ Id='WSL'; Icon=$I.Pc; Names=@('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform'); Title='WSL (Linux dentro de Windows)'
+        Desc='Para programar con herramientas de Linux. Tras reiniciar, abre PowerShell y escribe: wsl --install -d Ubuntu' }
+    [pscustomobject]@{ Id='Sandbox'; Icon=$I.Shield; Names=@('Containers-DisposableClientVM'); Title='Windows Sandbox'
+        Desc='Un Windows desechable para probar programas (o PKTools) sin riesgo. Solo en Windows Pro.' }
+    [pscustomobject]@{ Id='HyperV'; Icon=$I.Window; Names=@('Microsoft-Hyper-V-All'); Title='Hyper-V'
+        Desc='M&#225;quinas virtuales de Microsoft. Algunos emuladores y antitrampas antiguos no se llevan bien con &#233;l.' }
+    [pscustomobject]@{ Id='NetFx3'; Icon=$I.Apps; Names=@('NetFx3'); Title='.NET Framework 3.5'
+        Desc='Lo piden algunos juegos y programas antiguos. Se descarga de Windows Update.' }
+)
+$FeatScanCode = "`$names = @('" + ((@($Features | ForEach-Object { $_.Names }) | Select-Object -Unique) -join "','") + "')`n" + @'
+$st = @{}
+foreach ($n in $names) {
+    try { $st[$n] = "$((Get-WindowsOptionalFeature -Online -FeatureName $n -ErrorAction Stop).State)" } catch { $st[$n] = 'NoDisponible' }
+}
+$sync.FeatState = $st
+Write-Log "   [OK] Funciones de Windows revisadas"
+'@
+
+# ============================================================
+#  CONFIGURACION EXPORTABLE (.pktools.json)
+# ============================================================
+# Calcula que falta en este PC para dejarlo como dice el archivo
+function Get-ConfigPlan {
+    param($cfg)
+    $applied = Get-AppliedMap
+    $ids = @($cfg.Ajustes)
+    $tw = @($Tweaks | Where-Object { ($ids -contains $_.Id) -and $_.Id -ne 'RestorePoint' -and -not $applied[$_.Id] })
+    $pf = [ordered]@{}
+    if ($cfg.Preferencias) {
+        foreach ($p in $cfg.Preferencias.PSObject.Properties) {
+            $def = $Prefs | Where-Object Id -eq $p.Name
+            if (-not $def) { continue }
+            $cur = $false; try { $cur = [bool](& $def.Get) } catch {}
+            if ($cur -ne [bool]$p.Value) { $pf[$p.Name] = [bool]$p.Value }
+        }
+    }
+    $ap = @($cfg.Programas | Where-Object { $_ } | ForEach-Object {
+        $aid = "$_"; $a = $Apps | Where-Object Id -eq $aid
+        if ($a) { $a } else { [pscustomobject]@{ Name = $aid; Id = $aid } }
+    })
+    return @{ Tweaks = $tw; Prefs = $pf; Apps = $ap }
+}
+
+# ============================================================
+#  MODO AUTOMATICO (sin ventana): -Perfil / -Config
+# ============================================================
+if ($Perfil -or $Config) {
+    $sync.Headless = $true
+    Write-Host ""
+    Write-Host "  $AppName v$AppVersion - modo automatico" -ForegroundColor Magenta
+    Write-Host "  Registro: $logFile" -ForegroundColor DarkGray
+    Write-Host ""
+    $cfg = [pscustomobject]@{ Ajustes = @(); Preferencias = $null; Programas = @() }
+    if ($Config) {
+        if (-not (Test-Path $Config)) { Write-Host "No existe el archivo: $Config" -ForegroundColor Red; return }
+        try { $cfg = Get-Content $Config -Raw | ConvertFrom-Json -ErrorAction Stop } catch { Write-Host "El archivo no es una configuracion valida de PKTools." -ForegroundColor Red; return }
+    }
+    if ($Perfil) {
+        $pmap = @{ Gaming = 'Gaming'; Privacidad = 'Privacy'; Limpieza = 'Clean'; Completo = 'Full' }
+        $cfg.Ajustes = @(@($cfg.Ajustes) + @(($Profiles | Where-Object Id -eq $pmap[$Perfil]).Ids) | Select-Object -Unique)
+    }
+    $plan = Get-ConfigPlan $cfg
+    Write-Host ("  Pendiente: {0} ajustes, {1} preferencias, {2} programas" -f $plan.Tweaks.Count, $plan.Prefs.Count, $plan.Apps.Count)
+    Write-Host ""
+    if (($plan.Tweaks.Count + $plan.Prefs.Count + $plan.Apps.Count) -eq 0) {
+        Write-Host "  Este PC ya tiene todo. No se ha cambiado nada." -ForegroundColor Green
+        return
+    }
+    if ($plan.Tweaks.Count) {
+        Write-Log ">> Punto de restauracion"
+        New-RestorePoint
+        if (-not $sync.RestoreOk) { Write-Host "Cancelado: no se pudo crear el punto de restauracion. No se ha cambiado nada." -ForegroundColor Red; return }
+        foreach ($t in $plan.Tweaks) {
+            Write-Log ">> $($t.Name)"
+            try { & $t.Run | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+        }
+    }
+    foreach ($k in $plan.Prefs.Keys) {
+        $def = $Prefs | Where-Object Id -eq $k
+        Write-Log (">> Preferencia {0}: {1}" -f $k, $(if ($plan.Prefs[$k]) { 'activada' } else { 'desactivada' }))
+        try { & $def.Set $plan.Prefs[$k] } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+    }
+    if ($plan.Apps.Count -and -not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Log "   [!!] winget no esta disponible: no se instalan programas" }
+    elseif ($plan.Apps.Count) {
+        foreach ($a in $plan.Apps) { Write-Log ">> $($a.Name)"; & ([scriptblock]::Create(($WingetTpl -f $a.Id, $a.Name))) }
+    }
+    Write-Host ""
+    Write-Host "  Terminado." -ForegroundColor Green
+    if ($Reiniciar) { Write-Host "  Reiniciando en 10 segundos..."; Start-Sleep 10; Restart-Computer -Force }
+    else { Write-Host "  Reinicia el PC para que se aplique todo." }
+    return
+}
+
+# ============================================================
 #  XAML - generadores de tarjetas
 # ============================================================
-function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [string]$ctlName, [string]$ctlStyle) {
+function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [string]$ctlName, [string]$ctlStyle, [string]$badgeText = 'APLICADO') {
 @"
 <Border x:Name="card_$name" Style="{StaticResource Card}" Tag="$name">
   <Grid>
@@ -602,7 +818,10 @@ function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [
       <StackPanel Orientation="Horizontal">
         <TextBlock Text="$title" Style="{StaticResource CardTitle}"/>
         <Border x:Name="badge_$name" Visibility="Collapsed" Background="#12352A" CornerRadius="5" Padding="7,1" Margin="10,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="APLICADO" Foreground="#34D399" FontSize="10" FontWeight="Bold"/>
+          <TextBlock Text="$badgeText" Foreground="#34D399" FontSize="10" FontWeight="Bold"/>
+        </Border>
+        <Border x:Name="badge2_$name" Visibility="Collapsed" Background="#3A2A0E" CornerRadius="5" Padding="7,1" Margin="6,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="ACTUALIZAR" Foreground="#F59E0B" FontSize="10" FontWeight="Bold"/>
         </Border>
       </StackPanel>
       <TextBlock Text="$desc" Style="{StaticResource CardDesc}"/>
@@ -619,10 +838,10 @@ $appIdx = 0
 $appSections = ($Apps | Group-Object Cat | ForEach-Object {
     $cards = ($_.Group | ForEach-Object {
         $_ | Add-Member -NotePropertyName Key -NotePropertyValue "a_$appIdx" -Force
-        New-Card "a_$appIdx" $I.Apps $_.Name $_.Id "app_$appIdx" 'Round'
+        New-Card "a_$appIdx" $I.Apps $_.Name $_.Id "app_$appIdx" 'Round' 'INSTALADO'
         $appIdx++
     }) -join ''
-    $cat = $_.Name -replace 'Programacion', 'Programaci&#243;n'
+    $cat = $_.Name -replace 'Programacion', 'Programaci&#243;n' -replace 'Comunicacion', 'Comunicaci&#243;n'
     "<TextBlock Text=`"$cat`" Style=`"{StaticResource Section}`"/><UniformGrid Columns=`"3`">$cards</UniformGrid>"
 }) -join ''
 $profileCards = ($Profiles | ForEach-Object {
@@ -672,11 +891,13 @@ $toolCards = ($Tools | ForEach-Object {
 </Border>
 "@ }) -join ''
 
+$featCards = ($Features | ForEach-Object { New-Card "f_$($_.Id)" $_.Icon $_.Title $_.Desc "feat_$($_.Id)" 'Switch' 'ACTIVADO' }) -join ''
+
 function New-Nav($name, $icon, $text) {
     "<RadioButton x:Name=`"nav_$name`" Tag=`"$name`" GroupName=`"nav`" Style=`"{StaticResource Nav}`"><StackPanel Orientation=`"Horizontal`"><TextBlock Text=`"&#x$icon;`" Style=`"{StaticResource Icon}`" Width=`"22`" FontSize=`"16`"/><TextBlock Text=`"$text`" Margin=`"12,0,0,0`" VerticalAlignment=`"Center`"/></StackPanel></RadioButton>"
 }
 $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optimizar') + (New-Nav 'Prefs' $I.Toggle 'Preferencias') +
-            (New-Nav 'Startup' $I.Rocket 'Arranque') + (New-Nav 'Apps' $I.Apps 'Programas') + (New-Nav 'Tools' $I.Repair 'Herramientas') +
+            (New-Nav 'Startup' $I.Rocket 'Arranque') + (New-Nav 'Apps' $I.Apps 'Programas') + (New-Nav 'Features' $I.Window 'Funciones') + (New-Nav 'Tools' $I.Repair 'Herramientas') +
             (New-Nav 'Hw' $I.Pc 'Mi equipo') + (New-Nav 'Log' $I.Log 'Actividad')
 
 [xml]$xaml = @"
@@ -942,6 +1163,15 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
         <!-- INICIO -->
         <ScrollViewer x:Name="page_Home" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,12,20">
+            <Border x:Name="updBanner" Visibility="Collapsed" Background="#1F1830" BorderBrush="#7E3FD0" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,12,18">
+              <DockPanel>
+                <Button x:Name="btnUpdate" DockPanel.Dock="Right" Content="Ver en GitHub" Margin="0" Padding="16,7"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="updTitle" Text="" Foreground="#F4F1FA" FontWeight="SemiBold" FontSize="14"/>
+                  <TextBlock Text="Con el comando irm siempre se usa la &#250;ltima versi&#243;n. Si usas el archivo descargado, b&#225;jalo de nuevo." Style="{StaticResource CardDesc}"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
             <TextBlock Text="Hola &#x1F44B;" Style="{StaticResource PageTitle}"/>
             <TextBlock Text="Elige un perfil para empezar. Marca los ajustes adecuados y podr&#225;s revisarlos antes de aplicar." Style="{StaticResource PageSub}"/>
             <UniformGrid Columns="4" Margin="0,0,0,26">
@@ -1000,6 +1230,19 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
           </ScrollViewer>
         </Grid>
 
+        <!-- FUNCIONES DE WINDOWS -->
+        <Grid x:Name="page_Features" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="Funciones de Windows" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="Componentes opcionales que trae Windows. Activar o desactivar uno necesita reiniciar el PC." Style="{StaticResource PageSub}" Margin="0,4,0,6"/>
+            <TextBlock x:Name="featSummary" Text="Comprobando el estado..." Foreground="#34D399" FontSize="12" Margin="0,0,0,14"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$featCards</UniformGrid>
+          </ScrollViewer>
+        </Grid>
+
         <!-- HERRAMIENTAS -->
         <Grid x:Name="page_Tools" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1017,7 +1260,8 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel>
             <TextBlock Text="Programas" Style="{StaticResource PageTitle}"/>
-            <TextBlock Text="Se instalan con winget, el instalador oficial de Microsoft, desde la fuente oficial de cada programa. Sin publicidad ni extras." Style="{StaticResource PageSub}"/>
+            <TextBlock Text="Se instalan con winget, el instalador oficial de Microsoft, desde la fuente oficial de cada programa. Sin publicidad ni extras." Style="{StaticResource PageSub}" Margin="0,4,0,6"/>
+            <TextBlock x:Name="appsSummary" Text="Comprobando qu&#233; programas tienes instalados..." Foreground="#34D399" FontSize="12" Margin="0,0,0,14"/>
           </StackPanel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,0,10">$appSections</StackPanel>
@@ -1168,7 +1412,7 @@ foreach ($a in $Apps) {
 }
 
 # ---------- Navegacion ----------
-$sync.PageNames = 'Home','Tweaks','Prefs','Startup','Apps','Tools','Hw','Log'
+$sync.PageNames = 'Home','Tweaks','Prefs','Startup','Apps','Features','Tools','Hw','Log'
 function Set-Page($name) {
     foreach ($p in $sync.PageNames) {
         $sync.Window.FindName("page_$p").Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' }
@@ -1178,6 +1422,8 @@ function Set-Page($name) {
     $sync.Window.FindName("nav_$name").IsChecked = $true
     if ($name -eq 'Hw' -and -not $sync.HwLoaded) { Update-Hardware }
     if ($name -eq 'Startup' -and -not $sync.StartupLoaded) { Update-Startup }
+    if ($name -eq 'Apps' -and -not $sync.AppsLoaded -and -not $sync.JobRunning) { Update-AppState }
+    if ($name -eq 'Features' -and -not $sync.FeatLoaded -and -not $sync.JobRunning) { Update-FeatState }
 }
 
 # ---------- Arranque ----------
@@ -1258,13 +1504,11 @@ $W.FindName('txtSearch').Add_TextChanged({
 
 # ---------- Estado "Aplicado" ----------
 function Update-Applied {
-    $sync.AppxNames = @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object Name)
-    $sync.IsLaptop = Test-Laptop
+    $map = Get-AppliedMap
     $done = 0; $testable = 0
     foreach ($t in $Tweaks) {
-        $applied = $false
-        $test = $TweakTests[$t.Id]
-        if ($test) { $testable++; try { $applied = [bool](& $test) } catch { $applied = $false } }
+        if ($TweakTests[$t.Id]) { $testable++ }
+        $applied = [bool]$map[$t.Id]
         if ($applied) { $done++ }
         $sync.Applied[$t.Id] = $applied
         $b = $sync.Window.FindName("badge_t_$($t.Id)")
@@ -1340,6 +1584,19 @@ function Invoke-Tick {
     $m = $null; $sb = New-Object System.Text.StringBuilder; $last = ''
     while ($sync.Queue.TryDequeue([ref]$m)) { [void]$sb.AppendLine($m); if ("$m".Trim()) { $last = "$m".Trim() } }
     if ($sb.Length) { $sync.Log.AppendText($sb.ToString()); $sync.Log.ScrollToEnd(); if ($last) { $sync.Status.Text = $last } }
+    if ($sync.UpdTask -and $sync.UpdTask.IsCompleted) {
+        $task = $sync.UpdTask; $sync.UpdTask = $null
+        if (-not $task.IsFaulted -and -not $task.IsCanceled) {
+            $remote = [regex]::Match($task.Result, "AppVersion\s*=\s*'([\d\.]+)'").Groups[1].Value
+            try {
+                if ($remote -and ([version]$remote -gt [version]$AppVersion)) {
+                    $sync.Window.FindName('updTitle').Text = "Hay una versi" + [char]0xF3 + "n nueva de ${AppName}: $remote (tienes la $AppVersion)"
+                    $sync.Window.FindName('updBanner').Visibility = 'Visible'
+                    Write-Log "Hay una version nueva de $AppName disponible: $remote"
+                }
+            } catch {}
+        }
+    }
     if ($sync.JobRunning) {
         $pct = if ($sync.JobTotal) { [math]::Min([double]1.0, [double]$sync.JobCount / [double]$sync.JobTotal) } else { 0.0 }
         $sync.Window.FindName('progFill').Width = 300 * $pct
@@ -1445,23 +1702,41 @@ $W.FindName('btnExplorer').Add_Click({
 })
 
 # ---------- Programas ----------
-$WingetTpl = @'
-& winget install --id '{0}' -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-switch ($LASTEXITCODE) {{
-    0           {{ Write-Log '   [OK] {1} instalado' }}
-    -1978335189 {{ Write-Log '   [--] {1} ya estaba instalado y al dia' }}
-    default     {{ Write-Log "   [!!] {1}: winget devolvio $LASTEXITCODE" }}
-}}
-'@
+$sync.AppState = @{}
+function Update-AppState {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        $sync.Window.FindName('appsSummary').Text = 'winget no est' + [char]0xE1 + ' disponible en este PC: no se puede comprobar ni instalar.'
+        $sync.AppsLoaded = $true; return
+    }
+    Start-Work -Title 'REVISANDO PROGRAMAS INSTALADOS' -Items @(@{ Name = 'Programas instalados y actualizaciones'; Code = $AppScanCode }) -OnDone { Set-AppBadges }
+}
+function Set-AppBadges {
+    $ni = 0; $nu = 0
+    foreach ($a in $Apps) {
+        $inst = (@($sync.WgIds) -contains $a.Id) -or [bool](@($sync.InstNames) | Where-Object { $_ -match $a.Match } | Select-Object -First 1)
+        $upd  = $inst -and ("$($sync.WgUpgrade)" -match ('\s' + [regex]::Escape($a.Id) + '\s'))
+        $sync.AppState[$a.Id] = if ($upd) { 'update' } elseif ($inst) { 'installed' } else { '' }
+        if ($inst) { $ni++ }
+        if ($upd) { $nu++ }
+        $b1 = $sync.Window.FindName("badge_$($a.Key)");  if ($b1) { $b1.Visibility = if ($inst) { 'Visible' } else { 'Collapsed' } }
+        $b2 = $sync.Window.FindName("badge2_$($a.Key)"); if ($b2) { $b2.Visibility = if ($upd) { 'Visible' } else { 'Collapsed' } }
+    }
+    $txt = "$ni de $($Apps.Count) programas de la lista ya est" + [char]0xE1 + "n instalados"
+    if ($nu) { $txt += " ($nu con actualizaci" + [char]0xF3 + "n: pulsa 'Actualizar todo')" }
+    $sync.Window.FindName('appsSummary').Text = $txt + '.'
+    $sync.AppsLoaded = $true
+}
+
 $W.FindName('btnInstall').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { [System.Windows.MessageBox]::Show('winget no esta disponible. Instala "Instalador de aplicacion" desde Microsoft Store.', $AppName) | Out-Null; return }
     $sel = @($Apps | Where-Object { $sync.AppChecks[$_.Key].IsChecked })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun programa.', $AppName) | Out-Null; return }
-    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = $false } })
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
     if (-not (Show-Summary -Heading "Vas a instalar $($sel.Count) programas" -Rows $rows -Note 'Se descargan de la fuente oficial de cada programa. Puede tardar unos minutos; puedes seguir usando PKTools mientras tanto.' -OkText 'Instalar')) { return }
     Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) -OnDone {
         foreach ($c in $sync.AppChecks.Values) { $c.IsChecked = $false }
         Write-Log "=== INSTALACION TERMINADA ==="
+        Update-AppState
     }
 })
 
@@ -1469,8 +1744,118 @@ $W.FindName('btnUpgrade').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return }
     $r = [System.Windows.MessageBox]::Show('Se actualizaran todos los programas que winget sepa actualizar. Puede tardar varios minutos. Continuar?', $AppName, 'YesNo', 'Question')
     if ("$r" -ne 'Yes') { return }
-    Start-Work -Title 'ACTUALIZANDO PROGRAMAS' -Items @(@{ Name = 'winget upgrade --all'; Code = '& winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; Write-Log "   Terminado (codigo $LASTEXITCODE)"' }) -OnDone {}
+    Start-Work -Title 'ACTUALIZANDO PROGRAMAS' -Items @(@{ Name = 'winget upgrade --all'; Code = '& winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; Write-Log "   Terminado (codigo $LASTEXITCODE)"' }) -OnDone { Update-AppState }
 })
+
+# ---------- Funciones de Windows ----------
+$FeatTpl = @'
+try {{ {0} -FeatureName '{1}' -ErrorAction Stop | Out-Null; Write-Log '   [OK] {1}' }} catch {{ Write-Log "   [!!] {1}: $($_.Exception.Message)" }}
+'@
+function Update-FeatState {
+    foreach ($ft in $Features) { $sync.Window.FindName("feat_$($ft.Id)").IsEnabled = $false }
+    Start-Work -Title 'REVISANDO FUNCIONES DE WINDOWS' -Items @(@{ Name = 'Estado de las funciones'; Code = $FeatScanCode }) -OnDone { Set-FeatSwitches }
+}
+function Set-FeatSwitches {
+    $on = 0; $pend = 0
+    foreach ($ft in $Features) {
+        $states = @($ft.Names | ForEach-Object { "$($sync.FeatState[$_])" })
+        $chk  = $sync.Window.FindName("feat_$($ft.Id)")
+        $card = $sync.Window.FindName("card_f_$($ft.Id)")
+        if (($states -contains 'NoDisponible') -or -not $states[0]) { $chk.IsChecked = $false; $chk.IsEnabled = $false; $card.Opacity = 0.45; continue }
+        $isOn = -not ($states | Where-Object { $_ -notmatch '^Enable' })
+        $chk.IsChecked = $isOn; $chk.IsEnabled = $true; $card.Opacity = 1
+        $card.BorderBrush = if ($isOn) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' }
+        if ($isOn) { $on++ }
+        if ($states | Where-Object { $_ -match 'Pending' }) { $pend++ }
+    }
+    $txt = "$on de $($Features.Count) activadas."
+    if ($pend) { $txt += ' Hay cambios pendientes: reinicia el PC para terminarlos.' }
+    $sync.Window.FindName('featSummary').Text = $txt
+    $sync.FeatLoaded = $true
+}
+function Invoke-FeatToggle($chk) {
+    $ft = $Features | Where-Object Id -eq $chk.Tag.Substring(2)
+    $want = [bool]$chk.IsChecked
+    $verb = if ($want) { 'Activar' } else { 'Desactivar' }
+    $tname = [System.Net.WebUtility]::HtmlDecode($ft.Title)
+    $r = [System.Windows.MessageBox]::Show("$verb $tname ? Hara falta reiniciar el PC para terminar.", $AppName, 'YesNo', 'Question')
+    if ("$r" -ne 'Yes') { $chk.IsChecked = -not $want; return }
+    $cmd = if ($want) { 'Enable-WindowsOptionalFeature -Online -All -NoRestart' } else { 'Disable-WindowsOptionalFeature -Online -NoRestart' }
+    $code = (($ft.Names | ForEach-Object { $FeatTpl -f $cmd, $_ }) -join "`n") + "`nWrite-Log '   Reinicia el PC para terminar.'"
+    Start-Work -Title ("$verb $tname").ToUpper() -Items @(@{ Name = "$verb $tname"; Code = $code }) -OnDone { $sync.FeatLoaded = $false; Update-FeatState }
+}
+foreach ($ft in $Features) {
+    $fc = $W.FindName("feat_$($ft.Id)")
+    $fc.IsEnabled = $false
+    $fc.Add_Click({ Invoke-FeatToggle $this })
+    $W.FindName("card_f_$($ft.Id)").Add_MouseLeftButtonUp({
+        $c = $sync.Window.FindName("feat_$($this.Tag.Substring(2))")
+        if ($c.IsEnabled -and -not $sync.JobRunning) { $c.IsChecked = -not $c.IsChecked; Invoke-FeatToggle $c }
+    })
+}
+
+# ---------- Exportar / importar configuracion ----------
+function Export-PKConfig {
+    $applied = Get-AppliedMap
+    $ids = @($Tweaks | Where-Object { $_.Id -ne 'RestorePoint' -and ($applied[$_.Id] -or $sync.Checks[$_.Id].IsChecked) } | ForEach-Object Id)
+    $pf = [ordered]@{}
+    foreach ($p in $Prefs) { try { $pf[$p.Id] = [bool](& $p.Get) } catch {} }
+    $progs = @($Apps | Where-Object { $sync.AppState[$_.Id] -or $sync.AppChecks[$_.Key].IsChecked } | ForEach-Object Id)
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Filter = 'Configuracion de PKTools (*.pktools.json)|*.pktools.json'
+    $dlg.FileName = 'mi-pc.pktools.json'
+    $dlg.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $dlg.ShowDialog($sync.Window)) { return }
+    $cfg = [ordered]@{ PKTools = $AppVersion; Creado = (Get-Date -Format 'yyyy-MM-dd HH:mm'); Ajustes = $ids; Preferencias = $pf; Programas = $progs }
+    [IO.File]::WriteAllText($dlg.FileName, ($cfg | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
+    Write-Log ">> Configuracion exportada: $($dlg.FileName)"
+    Write-Log "   $($ids.Count) ajustes, $($pf.Count) preferencias, $($progs.Count) programas"
+    if (-not $sync.AppsLoaded) { Write-Log "   Consejo: abre antes la pagina Programas para incluir los que ya tienes instalados." }
+}
+
+function Import-PKConfig {
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Filter = 'Configuracion de PKTools (*.pktools.json)|*.pktools.json|JSON (*.json)|*.json'
+    $dlg.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $dlg.ShowDialog($sync.Window)) { return }
+    try { $cfg = Get-Content $dlg.FileName -Raw | ConvertFrom-Json -ErrorAction Stop }
+    catch { [System.Windows.MessageBox]::Show('El archivo no es una configuracion valida de PKTools.', $AppName) | Out-Null; return }
+    $plan = Get-ConfigPlan $cfg
+    $total = $plan.Tweaks.Count + $plan.Prefs.Count + $plan.Apps.Count
+    if (-not $total) { [System.Windows.MessageBox]::Show('Este PC ya tiene todo lo que pide el archivo.', $AppName) | Out-Null; return }
+    $rows = @()
+    $rows += @($plan.Tweaks | ForEach-Object { @{ Title = $_.Title; Desc = $_.Desc; Reboot = ($TweakReboot -contains $_.Id); Applied = $false } })
+    foreach ($k in $plan.Prefs.Keys) {
+        $def = $Prefs | Where-Object Id -eq $k
+        $estado = if ($plan.Prefs[$k]) { 'activar' } else { 'desactivar' }
+        $rows += @{ Title = "Preferencia: $($def.Title)"; Desc = "Se va a $estado al momento."; Reboot = $false; Applied = $false }
+    }
+    $rows += @($plan.Apps | ForEach-Object { @{ Title = "Instalar $($_.Name)"; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
+    if (-not (Show-Summary -Heading "Importar: $total cambios" -Rows $rows -Note 'Antes de los ajustes se crea un punto de restauraci&#243;n. Lo que este PC ya tiene no se toca.' -OkText 'Importar')) { return }
+    foreach ($k in $plan.Prefs.Keys) {
+        $def = $Prefs | Where-Object Id -eq $k
+        try { & $def.Set $plan.Prefs[$k]; $ctl = $sync.Prefs["p_$k"].Ctl; $ctl.IsChecked = $plan.Prefs[$k]; Set-CardState $ctl } catch {}
+        Write-Log ">> Preferencia $k aplicada"
+    }
+    $items = @()
+    if ($plan.Tweaks.Count) {
+        $items += @{ Name = 'Punto de restauracion'; Code = 'New-RestorePoint' }
+        $items += @($plan.Tweaks | ForEach-Object { @{ Name = $_.Name; Code = $_.Run.ToString() } })
+    }
+    if ($plan.Apps.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) { $items += @($plan.Apps | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) }
+    elseif ($plan.Apps.Count) { Write-Log '   [!!] winget no esta disponible: no se instalan los programas' }
+    if (-not $items.Count) { Write-Log '=== IMPORTACION TERMINADA ==='; return }
+    $sync.NeedReboot = [bool]($plan.Tweaks | Where-Object { $TweakReboot -contains $_.Id })
+    Start-Work -Title 'IMPORTANDO CONFIGURACION' -Items $items -OnDone {
+        Update-Applied
+        $sync.AppsLoaded = $false
+        Write-Log '=== IMPORTACION TERMINADA ==='
+        if ($sync.NeedReboot -and $sync.RestoreOk) {
+            $r = [System.Windows.MessageBox]::Show("Listo. Algunos cambios necesitan reiniciar el PC.`n`nReiniciar ahora?", $AppName, 'YesNo', 'Information')
+            if ("$r" -eq 'Yes') { Restart-Computer -Force }
+        }
+    }
+}
 
 # ---------- Mi equipo ----------
 $W.FindName('btnHwRefresh').Add_Click({ Update-Hardware })
@@ -1483,10 +1868,14 @@ $W.FindName('btnTaskMgr').Add_Click({ Start-Process taskmgr.exe -ArgumentList '/
 foreach ($tl in $Tools) {
     $W.FindName("tool_$($tl.Id)").Add_Click({
         $tool = $Tools | Where-Object Id -eq $this.Tag
+        if ($tool.UI) { & $tool.Run; return }
         $tname = [System.Net.WebUtility]::HtmlDecode($tool.Title)
         Start-Work -Title $tname.ToUpper() -Items @(@{ Name = $tname; Code = $tool.Run.ToString() }) -OnDone { Update-Applied }
     })
 }
+
+# ---------- Version nueva ----------
+$W.FindName('btnUpdate').Add_Click({ Start-Process $RepoUrl })
 
 # ---------- Cierre ----------
 $W.Add_Closing({
@@ -1504,6 +1893,10 @@ $W.Add_ContentRendered({
     Update-Hardware
     Update-Applied
     [void](Select-Pending @($Tweaks | Where-Object Rec | ForEach-Object Id))
+    # Solo se avisa de versiones nuevas si se usa el archivo descargado (con irm siempre es la ultima)
+    if ($LocalScript) {
+        try { $sync.UpdTask = (New-Object System.Net.WebClient).DownloadStringTaskAsync("$($ScriptUrl)?nc=$(Get-Random)") } catch {}
+    }
 })
 $sync.Timer.Start()
 Write-Log "$AppName v$AppVersion listo."
