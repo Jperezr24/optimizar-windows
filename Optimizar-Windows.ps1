@@ -14,7 +14,7 @@
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.1'
+$AppVersion = '2.2'
 $ScriptUrl  = 'https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1'
 
 # ---------- Administrador + Windows PowerShell 5.1 ----------
@@ -33,7 +33,8 @@ if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$sync = @{ RestoreOk = $true; Search = New-Object System.Collections.ArrayList }
+$sync = [hashtable]::Synchronized(@{ RestoreOk = $true; Search = New-Object System.Collections.ArrayList; Applied = @{} })
+$sync.Queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
 $logFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("PKTools-log-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $BC = New-Object System.Windows.Media.BrushConverter
 function Get-Brush($hex) { $BC.ConvertFromString($hex) }
@@ -47,14 +48,15 @@ $Pal = @{ Ok = '#34D399'; Warn = '#F59E0B'; Info = '#A78BFA' }
 function Update-UI {
     $sync.Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
 }
-function Write-Log([string]$msg) {
-    $sync.Log.AppendText("$msg`r`n")
-    $sync.Log.ScrollToEnd()
-    if ($msg.Trim()) { $sync.Status.Text = $msg.Trim() }
+# Write-Log solo encola: un temporizador de la ventana lo muestra. Asi funciona igual
+# desde la ventana que desde el hilo de trabajo en segundo plano.
+function Write-Log {
+    param([string]$msg)
+    $sync.Queue.Enqueue($msg)
     try { Add-Content -Path $logFile -Value $msg -ErrorAction Stop } catch {}
-    Update-UI
 }
-function Set-Reg($path, $name, $value, $type = 'DWord') {
+function Set-Reg {
+    param($path, $name, $value, $type = 'DWord')
     try {
         if (-not (Test-Path $path)) { New-Item -Path $path -Force -ErrorAction Stop | Out-Null }
         Set-ItemProperty -Path $path -Name $name -Value $value -Type $type -ErrorAction Stop
@@ -62,10 +64,33 @@ function Set-Reg($path, $name, $value, $type = 'DWord') {
         Write-Log "   [!!] No se pudo cambiar $name : $($_.Exception.Message)"
     }
 }
-function Remove-Reg($path, $name) { Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue }
-function Get-Reg($path, $name) { try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null } }
-function Test-Laptop { [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) }
-function Remove-Apps([string[]]$names) {
+function Remove-Reg {
+    param($path, $name)
+    Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue
+}
+function Get-Reg {
+    param($path, $name)
+    try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null }
+}
+function Test-Laptop {
+    [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+}
+function New-RestorePoint {
+    try {
+        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+        Set-Reg $k 'SystemRestorePointCreationFrequency' 0
+        Checkpoint-Computer -Description 'Antes de PKTools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+        Remove-Reg $k 'SystemRestorePointCreationFrequency'
+        Write-Log "   [OK] Punto 'Antes de PKTools' creado"
+    } catch {
+        Write-Log "   [!!] No se pudo crear: $($_.Exception.Message)"
+        $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', $AppName, 'YesNo', 'Warning')
+        if ("$r" -ne 'Yes') { $sync.RestoreOk = $false }
+    }
+}
+function Remove-Apps {
+    param([string[]]$names)
     foreach ($n in $names) {
         Get-AppxPackage -AllUsers -Name $n -ErrorAction SilentlyContinue | ForEach-Object {
             $p = $_
@@ -102,20 +127,7 @@ $Tweaks = @(
     [pscustomobject]@{ Id='RestorePoint'; Sec='Esenciales'; Icon=$I.Restore; Rec=$true; Name='Punto de restauracion'
         Title='Crear punto de restauraci&#243;n'
         Desc='Copia de seguridad de la configuraci&#243;n de Windows para poder deshacerlo todo. Se hace siempre lo primero.'
-        Run={
-            try {
-                Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
-                $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
-                Set-Reg $k 'SystemRestorePointCreationFrequency' 0
-                Checkpoint-Computer -Description 'Antes de PKTools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
-                Remove-Reg $k 'SystemRestorePointCreationFrequency'
-                Write-Log "   [OK] Punto 'Antes de PKTools' creado"
-            } catch {
-                Write-Log "   [!!] No se pudo crear: $($_.Exception.Message)"
-                $r = [System.Windows.MessageBox]::Show('No se pudo crear el punto de restauracion. Continuar igualmente?', $AppName, 'YesNo', 'Warning')
-                if ($r -ne 'Yes') { $sync.RestoreOk = $false }
-            }
-        }
+        Run={ New-RestorePoint }
         Undo={ Write-Log "   [--] Un punto de restauracion no se deshace" } }
 
     [pscustomobject]@{ Id='Bloat'; Sec='Esenciales'; Icon=$I.Trash; Rec=$true; Name='Apps de relleno'
@@ -283,6 +295,27 @@ $Tweaks = @(
         Undo={ & dism.exe /Online /Set-ReservedStorageState /State:Enabled /Quiet | Out-Null; Write-Log "   [OK] Almacenamiento reservado activado (exit $LASTEXITCODE)" } }
 )
 
+# Como saber si un ajuste ya esta aplicado (se lee al abrir y tras aplicar).
+# Los que no tienen prueba (punto de restauracion, temporales) nunca salen como "Aplicado".
+$BloatCheck = 'Microsoft.BingNews','Microsoft.BingWeather','Microsoft.MicrosoftSolitaireCollection','Clipchamp.Clipchamp',
+              'MSTeams','Microsoft.Todos','Microsoft.OutlookForWindows','Microsoft.WindowsFeedbackHub','Microsoft.PowerAutomateDesktop'
+$TweakTests = @{
+    Bloat       = { -not ($sync.AppxNames | Where-Object { $BloatCheck -contains $_ }) }
+    Ads         = { ((Get-Reg $CDM 'SubscribedContent-338388Enabled') -eq 0) -and ((Get-Reg $CDM 'SilentInstalledAppsEnabled') -eq 0) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures') -eq 1) }
+    Telemetry   = { $v = Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'; ($null -ne $v) -and ($v -le 1) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableActivityFeed') -eq 0) }
+    Widgets     = { (Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests') -eq 0 }
+    Edge        = { ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled') -eq 0) -and ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled') -eq 0) }
+    DeliveryOpt = { (Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode') -eq 0 }
+    GameDVR     = { (Get-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled') -eq 0 }
+    Power       = { $sync.IsLaptop -or ((powercfg /getactivescheme) -match '8c5e7fda|e9a42b02') }
+    Hibernation = { $sync.IsLaptop -or ((Get-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -eq 0) }
+    Copilot     = { ((Get-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot') -eq 1) -and -not ($sync.AppxNames | Where-Object { $_ -like '*Copilot*' }) }
+    BgApps      = { (Get-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled') -eq 1 }
+    Location    = { (Get-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value') -eq 'Deny' }
+}
+# Ajustes que no se ven del todo hasta reiniciar
+$TweakReboot = 'Widgets','Ads','Copilot','ReservedStorage','Hibernation','Telemetry'
+
 # Perfiles de la pagina Inicio
 $Profiles = @(
     [pscustomobject]@{ Id='Gaming';   Icon=$I.Game;  Title='Gaming';     Desc='M&#225;s FPS y menos cosas por detr&#225;s mientras juegas.'
@@ -445,7 +478,7 @@ $Tools = @(
         } }
     [pscustomobject]@{ Id='RestoreNow'; Icon=$I.Restore; Btn='Crear'; Title='Crear punto de restauraci&#243;n'
         Desc='Guarda ahora mismo una copia de la configuraci&#243;n de Windows.'
-        Run={ & ($Tweaks | Where-Object Id -eq 'RestorePoint').Run; $sync.HwLoaded = $false } }
+        Run={ New-RestorePoint; $sync.HwLoaded = $false } }
     [pscustomobject]@{ Id='OpenRestore'; Icon=$I.Undo; Btn='Abrir'; Title='Volver a un punto de restauraci&#243;n'
         Desc='Abre Restaurar sistema para deshacer cambios volviendo a un punto anterior.'
         Run={ Start-Process rstrui.exe; Write-Log "   [OK] Restaurar sistema abierto" } }
@@ -566,7 +599,12 @@ function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Border Style="{StaticResource Bubble}"><TextBlock Text="&#x$icon;" Style="{StaticResource Icon}"/></Border>
     <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
-      <TextBlock Text="$title" Style="{StaticResource CardTitle}"/>
+      <StackPanel Orientation="Horizontal">
+        <TextBlock Text="$title" Style="{StaticResource CardTitle}"/>
+        <Border x:Name="badge_$name" Visibility="Collapsed" Background="#12352A" CornerRadius="5" Padding="7,1" Margin="10,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="APLICADO" Foreground="#34D399" FontSize="10" FontWeight="Bold"/>
+        </Border>
+      </StackPanel>
       <TextBlock Text="$desc" Style="{StaticResource CardDesc}"/>
     </StackPanel>
     <CheckBox x:Name="$ctlName" Tag="$name" Grid.Column="2" Style="{StaticResource $ctlStyle}" VerticalAlignment="Center"/>
@@ -925,7 +963,8 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel>
             <TextBlock Text="Optimizar" Style="{StaticResource PageTitle}"/>
-            <TextBlock Text="Marca lo que quieras y pulsa Aplicar. Siempre se crea antes un punto de restauraci&#243;n si est&#225; marcado." Style="{StaticResource PageSub}"/>
+            <TextBlock Text="Marca lo que quieras y pulsa Aplicar. Antes de cambiar nada ver&#225;s un resumen. Los que ya tienes salen como APLICADO." Style="{StaticResource PageSub}" Margin="0,4,0,6"/>
+            <TextBlock x:Name="appliedSummary" Text="" Foreground="#34D399" FontSize="12" Margin="0,0,0,14"/>
           </StackPanel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,0,10">
@@ -1036,7 +1075,20 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Ellipse Width="7" Height="7" Fill="#A855F7" Margin="0,0,10,0"/>
-            <TextBlock x:Name="txtStatus" Text="Listo" Foreground="#8B84A3" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="txtStatus" Text="Listo" Foreground="#8B84A3" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+              <Grid x:Name="progBox" Visibility="Collapsed" Margin="0,6,0,0" Width="300" HorizontalAlignment="Left">
+                <Border Height="4" CornerRadius="2" Background="#262236"/>
+                <Border x:Name="progFill" Height="4" CornerRadius="2" HorizontalAlignment="Left" Width="0">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                      <GradientStop Color="#9333EA" Offset="0"/>
+                      <GradientStop Color="#D946EF" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Border.Background>
+                </Border>
+              </Grid>
+            </StackPanel>
           </StackPanel>
         </DockPanel>
       </Border>
@@ -1204,103 +1256,220 @@ $W.FindName('txtSearch').Add_TextChanged({
     if ($q -and $sync.Window.FindName('page_Home').Visibility -eq 'Visible') { Set-Page 'Tweaks' }
 })
 
+# ---------- Estado "Aplicado" ----------
+function Update-Applied {
+    $sync.AppxNames = @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object Name)
+    $sync.IsLaptop = Test-Laptop
+    $done = 0; $testable = 0
+    foreach ($t in $Tweaks) {
+        $applied = $false
+        $test = $TweakTests[$t.Id]
+        if ($test) { $testable++; try { $applied = [bool](& $test) } catch { $applied = $false } }
+        if ($applied) { $done++ }
+        $sync.Applied[$t.Id] = $applied
+        $b = $sync.Window.FindName("badge_t_$($t.Id)")
+        if ($b) { $b.Visibility = if ($applied) { 'Visible' } else { 'Collapsed' } }
+    }
+    $sync.Window.FindName('appliedSummary').Text = "$done de $testable ajustes comprobables ya est" + [char]0xE1 + "n aplicados en este PC."
+}
+# Marca solo los ajustes pendientes de una lista (y el punto de restauracion si hay alguno)
+function Select-Pending {
+    param([string[]]$ids)
+    $pending = @($ids | Where-Object { $_ -ne 'RestorePoint' -and -not $sync.Applied[$_] })
+    foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = ($pending -contains $t.Id) }
+    if ($pending.Count) { $sync.Checks['RestorePoint'].IsChecked = $true }
+    return $pending.Count
+}
+
 # ---------- Perfiles ----------
 foreach ($pr in $Profiles) {
     $W.FindName("prof_$($pr.Id)").Add_Click({
         $prof = $Profiles | Where-Object Id -eq $this.Tag
-        foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = ($prof.Ids -contains $t.Id) }
-        Write-Log "Perfil '$($prof.Title)': $($prof.Ids.Count) ajustes marcados. Revisa y pulsa Aplicar."
+        $cnt = Select-Pending $prof.Ids
+        if ($cnt) { Write-Log "Perfil '$($prof.Title)': $cnt ajustes pendientes marcados. Revisa y pulsa Aplicar." }
+        else { Write-Log "Perfil '$($prof.Title)': ya tienes todo aplicado." }
         Set-Page 'Tweaks'
     })
 }
 
 # ---------- Bloqueo mientras trabaja ----------
-$sync.Buttons = @('btnApply','btnUndo','btnSelRec','btnSelNone','btnExplorer','btnInstall','btnUpgrade','btnHwRefresh') | ForEach-Object { $W.FindName($_) }
-function Set-Busy([bool]$busy) {
-    foreach ($b in $sync.Buttons) { $b.IsEnabled = -not $busy }
-    $sync.Window.Cursor = if ($busy) { [System.Windows.Input.Cursors]::Wait } else { $null }
-    Update-UI
+$sync.Buttons = @(@('btnApply','btnUndo','btnSelRec','btnSelNone','btnExplorer','btnInstall','btnUpgrade','btnHwRefresh','btnStartupRefresh') | ForEach-Object { $W.FindName($_) }) +
+                @($Tools | ForEach-Object { $W.FindName("tool_$($_.Id)") })
+function Set-Busy {
+    param([bool]$busy)
+    foreach ($b in $sync.Buttons) { if ($b) { $b.IsEnabled = -not $busy } }
+    $sync.Window.Cursor = if ($busy) { [System.Windows.Input.Cursors]::AppStarting } else { $null }
+}
+
+# ---------- Trabajo en segundo plano ----------
+# Las tareas largas se ejecutan en otro hilo (runspace) para que la ventana no se congele.
+# Ese hilo recibe el texto de las funciones y del codigo de cada paso, nunca objetos de este hilo.
+$WorkerFns = 'Write-Log','Set-Reg','Remove-Reg','Get-Reg','Test-Laptop','New-RestorePoint','Remove-Apps'
+$sync.Prelude = "Add-Type -AssemblyName PresentationFramework`nfunction Update-UI {}`n" +
+    (($WorkerFns | ForEach-Object { "function $_ {`n" + (Get-Item "function:$_").ScriptBlock.ToString() + "`n}" }) -join "`n")
+
+function Start-Work {
+    param([string]$Title, [object[]]$Items, [scriptblock]$OnDone)
+    if ($sync.JobRunning) { [System.Windows.MessageBox]::Show('Espera a que termine la tarea actual.', $AppName) | Out-Null; return }
+    $sync.JobTotal = @($Items).Count; $sync.JobCount = 0; $sync.JobFinished = $false; $sync.JobRunning = $true
+    $sync.RestoreOk = $true; $sync.OnDone = $OnDone
+    Write-Log "=== $Title ($(Get-Date -Format 'dd/MM/yyyy HH:mm')) ==="
+    Set-Busy $true
+    $sync.Window.FindName('progFill').Width = 0
+    $sync.Window.FindName('progBox').Visibility = 'Visible'
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.ApartmentState = 'STA'; $rs.ThreadOptions = 'ReuseThread'; $rs.Open()
+    foreach ($v in 'sync','logFile','AppName','CDM','ADV','AdsKeys','DrsDir','BackupDir') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly)) }
+    $rs.SessionStateProxy.SetVariable('WorkItems', @($Items | ForEach-Object { @{ Name = "$($_.Name)"; Code = "$($_.Code)" } }))
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    [void]$ps.AddScript($sync.Prelude + @'
+
+foreach ($wi in $WorkItems) {
+    Write-Log ">> $($wi.Name)"
+    try { & ([scriptblock]::Create($wi.Code)) | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+    $sync.JobCount++
+    if (-not $sync.RestoreOk) { Write-Log "Cancelado: no se pudo crear el punto de restauracion."; break }
+}
+$sync.JobFinished = $true
+'@)
+    $sync.Job = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke() }
+}
+
+# El temporizador vuelca el registro en pantalla, mueve la barra de progreso y cierra la tarea al acabar
+function Invoke-Tick {
+    $m = $null; $sb = New-Object System.Text.StringBuilder; $last = ''
+    while ($sync.Queue.TryDequeue([ref]$m)) { [void]$sb.AppendLine($m); if ("$m".Trim()) { $last = "$m".Trim() } }
+    if ($sb.Length) { $sync.Log.AppendText($sb.ToString()); $sync.Log.ScrollToEnd(); if ($last) { $sync.Status.Text = $last } }
+    if ($sync.JobRunning) {
+        $pct = if ($sync.JobTotal) { [math]::Min([double]1.0, [double]$sync.JobCount / [double]$sync.JobTotal) } else { 0.0 }
+        $sync.Window.FindName('progFill').Width = 300 * $pct
+        if ($sync.JobFinished -or $sync.Job.Handle.IsCompleted) {
+            try { $sync.Job.PS.EndInvoke($sync.Job.Handle) | Out-Null } catch { Write-Log "   [!!] $($_.Exception.Message)" }
+            foreach ($er in $sync.Job.PS.Streams.Error) { Write-Log "   [!!] $er" }
+            $sync.Job.PS.Dispose(); $sync.Job.RS.Dispose()
+            $sync.JobRunning = $false
+            $sync.Window.FindName('progBox').Visibility = 'Collapsed'
+            Set-Busy $false
+            if ($sync.OnDone) { $cb = $sync.OnDone; $sync.OnDone = $null; & $cb }
+        }
+    }
+}
+$sync.Timer = New-Object System.Windows.Threading.DispatcherTimer
+$sync.Timer.Interval = [TimeSpan]::FromMilliseconds(120)
+$sync.Timer.Add_Tick({ Invoke-Tick })
+
+# ---------- Ventana de resumen ----------
+function Show-Summary {
+    param([string]$Heading, [object[]]$Rows, [string]$Note, [string]$NoteColor = '#9A95AD', [string]$OkText = 'Aplicar')
+    $rowsXaml = ($Rows | ForEach-Object {
+        $chips = ''
+        if ($_.Reboot)  { $chips += '<Border Background="#3A2A0E" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"><TextBlock Text="REINICIO" Foreground="#F59E0B" FontSize="10" FontWeight="Bold"/></Border>' }
+        if ($_.Applied) { $chips += '<Border Background="#12352A" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"><TextBlock Text="YA APLICADO" Foreground="#34D399" FontSize="10" FontWeight="Bold"/></Border>' }
+        "<StackPanel Margin=`"0,0,0,12`"><StackPanel Orientation=`"Horizontal`"><TextBlock Text=`"&#x2022;  $($_.Title)`" Foreground=`"#F4F1FA`" FontWeight=`"SemiBold`" FontSize=`"13`"/>$chips</StackPanel><TextBlock Text=`"$($_.Desc)`" Foreground=`"#9A95AD`" FontSize=`"12`" TextWrapping=`"Wrap`" Margin=`"14,2,0,0`"/></StackPanel>"
+    }) -join ''
+    [xml]$dx = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="$AppName" Width="600" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI Variable Text, Segoe UI">
+  <Border Background="#15131D" BorderBrush="#3A2D5C" BorderThickness="1" CornerRadius="16" Padding="26,22">
+    <DockPanel>
+      <TextBlock DockPanel.Dock="Top" Text="$Heading" FontSize="20" FontWeight="SemiBold" Foreground="#F4F1FA" Margin="0,0,0,16"/>
+      <StackPanel DockPanel.Dock="Bottom">
+        <TextBlock Text="$Note" Foreground="$NoteColor" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,18"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="dlgCancel" Content="Cancelar" IsCancel="True"/>
+          <Button x:Name="dlgOk" Content="$OkText" Style="{DynamicResource Primary}" Margin="0" IsDefault="True"/>
+        </StackPanel>
+      </StackPanel>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400"><StackPanel>$rowsXaml</StackPanel></ScrollViewer>
+    </DockPanel>
+  </Border>
+</Window>
+"@
+    $dlg = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dx))
+    $dlg.Resources.MergedDictionaries.Add($sync.Window.Resources)
+    $dlg.Owner = $sync.Window
+    $sync.Dlg = $dlg; $sync.DlgOk = $false
+    $dlg.FindName('dlgOk').Add_Click({ $sync.DlgOk = $true; $sync.Dlg.Close() })
+    $dlg.Add_MouseLeftButtonDown({ try { $this.DragMove() } catch {} })
+    [void]$dlg.ShowDialog()
+    return [bool]$sync.DlgOk
 }
 
 # ---------- Optimizar ----------
-$W.FindName('btnSelRec').Add_Click({  foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = [bool]$t.Rec } })
+$W.FindName('btnSelRec').Add_Click({
+    $cnt = Select-Pending @($Tweaks | Where-Object Rec | ForEach-Object Id)
+    Write-Log "$cnt ajustes recomendados pendientes marcados."
+})
 $W.FindName('btnSelNone').Add_Click({ foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false } })
 
 $W.FindName('btnApply').Add_Click({
     $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun ajuste.', $AppName) | Out-Null; return }
-    $r = [System.Windows.MessageBox]::Show("Se van a aplicar $($sel.Count) ajustes. Continuar?", $AppName, 'YesNo', 'Question')
-    if ($r -ne 'Yes') { return }
-    Set-Busy $true
-    $sync.RestoreOk = $true
-    Write-Log "=== APLICANDO $($sel.Count) AJUSTES ($(Get-Date -Format 'dd/MM/yyyy HH:mm')) ==="
-    foreach ($t in $sel) {
-        Write-Log ">> $($t.Name)"
-        try { & $t.Run | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
-        if (-not $sync.RestoreOk) { Write-Log "Cancelado: no hay punto de restauracion."; break }
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Title; Desc = $_.Desc; Reboot = ($TweakReboot -contains $_.Id); Applied = [bool]$sync.Applied[$_.Id] } })
+    $hasRP = @($sel | ForEach-Object Id) -contains 'RestorePoint'
+    if ($hasRP) { $note = 'Lo primero ser&#225; crear un punto de restauraci&#243;n. Tambi&#233;n puedes deshacer cada ajuste con &quot;Deshacer marcados&quot;.'; $col = '#9A95AD' }
+    else { $note = '&#9888;  No has marcado &quot;Crear punto de restauraci&#243;n&quot;: si algo sale mal no podr&#225;s volver atr&#225;s f&#225;cilmente.'; $col = '#F59E0B' }
+    if (-not (Show-Summary -Heading "Vas a aplicar $($sel.Count) ajustes" -Rows $rows -Note $note -NoteColor $col -OkText 'Aplicar')) { return }
+    $ordered = @($sel | Where-Object Id -eq 'RestorePoint') + @($sel | Where-Object Id -ne 'RestorePoint')
+    $sync.NeedReboot = [bool]($sel | Where-Object { $TweakReboot -contains $_.Id })
+    Start-Work -Title "APLICANDO $($sel.Count) AJUSTES" -Items @($ordered | ForEach-Object { @{ Name = $_.Name; Code = $_.Run.ToString() } }) -OnDone {
+        Update-Applied
+        foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false }
+        $sync.HwLoaded = $false
+        if (-not $sync.RestoreOk) { return }
+        Write-Log "=== TERMINADO ==="
+        if ($sync.NeedReboot) {
+            $r = [System.Windows.MessageBox]::Show("Listo. Algunos cambios necesitan reiniciar el PC.`n`nReiniciar ahora?", $AppName, 'YesNo', 'Information')
+            if ("$r" -eq 'Yes') { Restart-Computer -Force }
+        } else { [System.Windows.MessageBox]::Show('Listo. Todo aplicado.', $AppName) | Out-Null }
     }
-    Set-Busy $false
-    if (-not $sync.RestoreOk) { return }
-    Write-Log "=== TERMINADO ==="
-    $sync.HwLoaded = $false
-    $r = [System.Windows.MessageBox]::Show("Listo. Reinicia el PC para aplicar todos los cambios.`n`nReiniciar ahora?", $AppName, 'YesNo', 'Information')
-    if ($r -eq 'Yes') { Restart-Computer -Force }
 })
 
 $W.FindName('btnUndo').Add_Click({
-    $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked })
+    $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked -and $_.Id -ne 'RestorePoint' })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('Marca los ajustes que quieres deshacer.', $AppName) | Out-Null; return }
-    $r = [System.Windows.MessageBox]::Show("Se van a deshacer $($sel.Count) ajustes. Continuar?", $AppName, 'YesNo', 'Question')
-    if ($r -ne 'Yes') { return }
-    Set-Busy $true
-    Write-Log "=== DESHACIENDO $($sel.Count) AJUSTES ==="
-    foreach ($t in $sel) {
-        Write-Log "<< $($t.Name)"
-        try { & $t.Undo | Out-Null } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Title; Desc = $_.Desc; Reboot = ($TweakReboot -contains $_.Id); Applied = $false } })
+    if (-not (Show-Summary -Heading "Vas a deshacer $($sel.Count) ajustes" -Rows $rows -Note 'Cada ajuste vuelve a como lo trae Windows de f&#225;brica. Las apps quitadas no vuelven solas: se reinstalan desde Microsoft Store.' -OkText 'Deshacer')) { return }
+    Start-Work -Title "DESHACIENDO $($sel.Count) AJUSTES" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = $_.Undo.ToString() } }) -OnDone {
+        Update-Applied
+        foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false }
+        Write-Log "=== DESHECHO. Reinicia el PC para que se aplique todo. ==="
     }
-    Set-Busy $false
-    Write-Log "=== DESHECHO. Reinicia el PC para que se aplique todo. ==="
 })
 
 # ---------- Preferencias ----------
 $W.FindName('btnExplorer').Add_Click({
-    Write-Log ">> Reiniciando el Explorador de Windows..."
-    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 1500
-    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    Write-Log "   [OK] Explorador reiniciado"
+    $tool = $Tools | Where-Object Id -eq 'Explorer'
+    Start-Work -Title 'REINICIAR EXPLORADOR' -Items @(@{ Name = 'Reiniciar el Explorador'; Code = $tool.Run.ToString() }) -OnDone {}
 })
 
 # ---------- Programas ----------
+$WingetTpl = @'
+& winget install --id '{0}' -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+switch ($LASTEXITCODE) {{
+    0           {{ Write-Log '   [OK] {1} instalado' }}
+    -1978335189 {{ Write-Log '   [--] {1} ya estaba instalado y al dia' }}
+    default     {{ Write-Log "   [!!] {1}: winget devolvio $LASTEXITCODE" }}
+}}
+'@
 $W.FindName('btnInstall').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { [System.Windows.MessageBox]::Show('winget no esta disponible. Instala "Instalador de aplicacion" desde Microsoft Store.', $AppName) | Out-Null; return }
     $sel = @($Apps | Where-Object { $sync.AppChecks[$_.Key].IsChecked })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun programa.', $AppName) | Out-Null; return }
-    Set-Busy $true
-    Write-Log "=== INSTALANDO $($sel.Count) PROGRAMAS (puede tardar) ==="
-    foreach ($a in $sel) {
-        Write-Log ">> $($a.Name)..."
-        & winget install --id $a.Id -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-        switch ($LASTEXITCODE) {
-            0           { Write-Log "   [OK] $($a.Name) instalado" }
-            -1978335189 { Write-Log "   [--] $($a.Name) ya estaba instalado y al dia" }
-            default     { Write-Log "   [!!] $($a.Name): winget devolvio $LASTEXITCODE" }
-        }
-        $sync.AppChecks[$a.Key].IsChecked = $false
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = $false } })
+    if (-not (Show-Summary -Heading "Vas a instalar $($sel.Count) programas" -Rows $rows -Note 'Se descargan de la fuente oficial de cada programa. Puede tardar unos minutos; puedes seguir usando PKTools mientras tanto.' -OkText 'Instalar')) { return }
+    Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) -OnDone {
+        foreach ($c in $sync.AppChecks.Values) { $c.IsChecked = $false }
+        Write-Log "=== INSTALACION TERMINADA ==="
     }
-    Set-Busy $false
-    Write-Log "=== INSTALACION TERMINADA ==="
 })
 
 $W.FindName('btnUpgrade').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return }
     $r = [System.Windows.MessageBox]::Show('Se actualizaran todos los programas que winget sepa actualizar. Puede tardar varios minutos. Continuar?', $AppName, 'YesNo', 'Question')
-    if ($r -ne 'Yes') { return }
-    Set-Busy $true
-    Write-Log "=== ACTUALIZANDO PROGRAMAS (puede tardar) ==="
-    & winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-    Write-Log "   Terminado (codigo $LASTEXITCODE)"
-    Set-Busy $false
+    if ("$r" -ne 'Yes') { return }
+    Start-Work -Title 'ACTUALIZANDO PROGRAMAS' -Items @(@{ Name = 'winget upgrade --all'; Code = '& winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null; Write-Log "   Terminado (codigo $LASTEXITCODE)"' }) -OnDone {}
 })
 
 # ---------- Mi equipo ----------
@@ -1314,19 +1483,29 @@ $W.FindName('btnTaskMgr').Add_Click({ Start-Process taskmgr.exe -ArgumentList '/
 foreach ($tl in $Tools) {
     $W.FindName("tool_$($tl.Id)").Add_Click({
         $tool = $Tools | Where-Object Id -eq $this.Tag
-        $this.IsEnabled = $false
-        Set-Busy $true
-        Write-Log ">> $([System.Net.WebUtility]::HtmlDecode($tool.Title))"
-        try { & $tool.Run } catch { Write-Log "   [!!] Error: $($_.Exception.Message)" }
-        Set-Busy $false
-        $this.IsEnabled = $true
+        $tname = [System.Net.WebUtility]::HtmlDecode($tool.Title)
+        Start-Work -Title $tname.ToUpper() -Items @(@{ Name = $tname; Code = $tool.Run.ToString() }) -OnDone { Update-Applied }
     })
 }
 
-# ---------- Arranque ----------
-foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = [bool]$t.Rec }
+# ---------- Cierre ----------
+$W.Add_Closing({
+    param($s, $e)
+    if ($sync.JobRunning) {
+        $r = [System.Windows.MessageBox]::Show('Hay una tarea en marcha. Si cierras ahora puede quedar a medias. Cerrar igualmente?', $AppName, 'YesNo', 'Warning')
+        if ("$r" -ne 'Yes') { $e.Cancel = $true }
+    }
+})
+$W.Add_Closed({ $sync.Timer.Stop() })
+
+# ---------- Arranque del programa ----------
 Set-Page 'Home'
-$W.Add_ContentRendered({ Update-Hardware })
+$W.Add_ContentRendered({
+    Update-Hardware
+    Update-Applied
+    [void](Select-Pending @($Tweaks | Where-Object Rec | ForEach-Object Id))
+})
+$sync.Timer.Start()
 Write-Log "$AppName v$AppVersion listo."
 Write-Log "Si algo va mal: Windows > 'Recuperacion' > 'Abrir Restaurar sistema' > 'Antes de PKTools'."
 $W.ShowDialog() | Out-Null
