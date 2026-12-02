@@ -27,6 +27,11 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.2
+- **Ya no se congela:** aplicar ajustes, instalar programas o usar las herramientas se hace en segundo plano, con **barra de progreso**
+- **Etiqueta "APLICADO"** en cada ajuste que tu PC ya tiene, y al abrir solo se marcan los **pendientes**
+- **Resumen antes de aplicar:** lista de lo que va a cambiar, qué necesita **reinicio** y aviso si no has marcado el punto de restauración
+
 ## Qué NO hace (a propósito)
 
 - No desinstala Edge (puede romper partes de Windows)
