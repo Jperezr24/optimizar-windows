@@ -27,6 +27,22 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.3
+- **Programas:** 44 programas en 8 categorías, con etiquetas **INSTALADO** y **ACTUALIZAR** según lo que ya tienes
+- **Funciones de Windows:** activa o desactiva **WSL**, **Windows Sandbox**, **Hyper-V** y **.NET 3.5** con un interruptor
+- **Herramientas nuevas:** **Resetear la red**, **Reparar Windows Update**, **Exportar** e **Importar configuración** (`.pktools.json`) para dejar otro PC igual que el tuyo
+- **Aviso de versión nueva** al abrirlo (si usas el archivo descargado)
+- **Modo automático** sin ventana:
+
+```powershell
+# Aplicar un perfil
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Jperezr24/optimizar-windows/main/Optimizar-Windows.ps1))) -Perfil Gaming
+
+# Aplicar una configuración exportada y reiniciar al terminar
+.\Optimizar-Windows.ps1 -Config .\mi-pc.pktools.json -Reiniciar
+```
+Perfiles: `Gaming`, `Privacidad`, `Limpieza`, `Completo`. Solo aplica lo que falta y crea antes un punto de restauración.
+
 ### Novedades 2.2
 - **Ya no se congela:** aplicar ajustes, instalar programas o usar las herramientas se hace en segundo plano, con **barra de progreso**
 - **Etiqueta "APLICADO"** en cada ajuste que tu PC ya tiene, y al abrir solo se marcan los **pendientes**
