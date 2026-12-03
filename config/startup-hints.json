@@ -10,5 +10,10 @@
   { "Match": "GoogleDrive",               "Hint": "Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo." },
   { "Match": "LGHUB|Razer|iCUE|Corsair",  "Hint": "Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta." },
   { "Match": "Gemini|Copilot",            "Hint": "Asistente de IA. Se puede abrir a mano." },
-  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." }
+  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." },
+  { "Match": "EADM|EADesktop",            "Hint": "EA app. Puedes abrirla a mano cuando vayas a jugar." },
+  { "Match": "EpicGamesLauncher",         "Hint": "Epic Games. Puedes abrirlo a mano cuando vayas a jugar." },
+  { "Match": "Driver ?Booster|IObit",     "Hint": "Actualizador de drivers: mejor desactivarlo (y desinstalarlo). Los drivers, de la web del fabricante." },
+  { "Match": "WindowsTerminal",           "Hint": "Abre Terminal al iniciar sesi&#243;n. Normalmente no hace falta." },
+  { "Match": "OneDrive Startup Task",     "Hint": "Arranca OneDrive. Si no lo usas, desact&#237;valo." }
 ]

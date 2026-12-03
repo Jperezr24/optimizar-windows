@@ -35,6 +35,13 @@ $Tweaks = @(foreach ($d in $PKData['tweaks']) {
     $regs = @($d.Registry | Where-Object { $_ })
     $run  = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Value })
     $undo = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Original })
+    if ($regs) {
+        # Antes de cambiar nada se guarda como estaba; al deshacer se usa esa copia si existe
+        # y, si no (ajuste aplicado con una version anterior), los valores de fabrica (Original)
+        $snap = ($regs | ForEach-Object { "@{ P = $(ConvertTo-PSLiteral $_.Path); N = $(ConvertTo-PSLiteral $_.Name) }" }) -join ', '
+        $run  = @("Save-RegBackup $(ConvertTo-PSLiteral $d.Id) @($snap)") + $run
+        $undo = @("if (-not (Restore-RegBackup $(ConvertTo-PSLiteral $d.Id))) {") + $undo + @('}')
+    }
     if ($d.Script) { $run += $d.Script } elseif ($regs) { $run += "Write-Log '   [OK] $($d.Name)'" }
     if ($d.UndoScript) { $undo += $d.UndoScript } elseif ($regs) { $undo += "Write-Log '   [OK] $($d.Name) restaurado'" }
     $runCode = $run -join "`n"
@@ -90,7 +97,7 @@ $Prefs = @(foreach ($d in $PKData['prefs']) {
         }) -join ' -and '
     }
     [pscustomobject]@{
-        Id = $d.Id; Icon = $I[$d.Icon]; Explorer = [bool]$d.Explorer; Title = $d.Title; Desc = $d.Description
+        Id = $d.Id; Icon = $I[$d.Icon]; Explorer = [bool]$d.Explorer; Sec = "$($d.Section)"; Title = $d.Title; Desc = $d.Description
         Get = [scriptblock]::Create($getCode); Set = [scriptblock]::Create($setCode)
     }
 })

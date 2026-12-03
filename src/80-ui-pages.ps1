@@ -32,7 +32,7 @@ $W.FindName('btnUndo').Add_Click({
     $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked -and $_.Id -ne 'RestorePoint' })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('Marca los ajustes que quieres deshacer.', $AppName) | Out-Null; return }
     $rows = @($sel | ForEach-Object { @{ Title = $_.Title; Desc = $_.Desc; Reboot = ($TweakReboot -contains $_.Id); Applied = $false } })
-    if (-not (Show-Summary -Heading "Vas a deshacer $($sel.Count) ajustes" -Rows $rows -Note 'Cada ajuste vuelve a como lo trae Windows de f&#225;brica. Las apps quitadas no vuelven solas: se reinstalan desde Microsoft Store.' -OkText 'Deshacer')) { return }
+    if (-not (Show-Summary -Heading "Vas a deshacer $($sel.Count) ajustes" -Rows $rows -Note 'Cada ajuste vuelve a como estaba antes de aplicarlo con PKTools (o, si se aplic&#243; con una versi&#243;n anterior, a como lo trae Windows). Las apps quitadas no vuelven solas: se reinstalan desde Microsoft Store.' -OkText 'Deshacer')) { return }
     Start-Work -Title "DESHACIENDO $($sel.Count) AJUSTES" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = $_.Undo.ToString() } }) -OnDone {
         Update-Applied
         foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false }

@@ -62,6 +62,7 @@ Test-Step 'prefs.json' {
         Assert-Fields $p 'Id','Icon','Title','Description' "preferencia $($p.Id)"
         if ($p.Icon -notin $iconKeys) { throw "preferencia $($p.Id): icono '$($p.Icon)' no existe" }
         if (-not $p.Registry) { throw "preferencia $($p.Id): necesita Registry" }
+        if ($p.Section -and $p.Section -ne 'Programacion') { throw "preferencia $($p.Id): Section solo puede ser Programacion (o no ponerla)" }
         foreach ($r in @($p.Registry)) { Assert-Fields $r 'Path','Name' "preferencia $($p.Id) (registro)" }
         $ids += $p.Id
     }
@@ -201,6 +202,62 @@ Test-Step 'Relanzar como administrador pasa bien -Config (espacios y comillas)' 
     if (-not (Test-Path -LiteralPath $res)) { throw "Con -Command no llego a ejecutarse: $a" }
     $r = (Get-Content -LiteralPath $res -Raw).Trim()
     if ($r -ne $esperado) { throw "Con -Command llego: [$r]" }
+}
+Test-Step 'Deshacer vuelve a los valores reales (copia antes de aplicar)' {
+    foreach ($f in 'Set-Reg', 'Remove-Reg', 'Read-RegBackup', 'Write-RegBackup', 'Save-RegBackup', 'Restore-RegBackup') { Import-PKFunction $f }
+    function global:Write-Log($m) {}
+    $global:RegBackupFile = Join-Path $tmpDir 'copia.json'
+    $k = 'HKCU:\Software\PKTools-Prueba-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    try {
+        New-Item $k -Force | Out-Null
+        Set-ItemProperty $k 'Numero' 7 -Type DWord
+        Set-ItemProperty $k 'Texto' 'hola' -Type String
+        Set-ItemProperty $k 'Bytes' ([byte[]](3, 0, 1)) -Type Binary
+        $vals = @(@{ P = $k; N = 'Numero' }, @{ P = $k; N = 'Texto' }, @{ P = $k; N = 'Bytes' }, @{ P = $k; N = 'NoExiste' })
+        Save-RegBackup 'Prueba' $vals
+        # "Aplicar": cambia todo
+        Set-ItemProperty $k 'Numero' 0 -Type DWord; Set-ItemProperty $k 'Texto' 'adios'
+        Set-ItemProperty $k 'Bytes' ([byte[]](9)) -Type Binary; Set-ItemProperty $k 'NoExiste' 1 -Type DWord
+        # Aplicar otra vez no debe pisar la copia de antes
+        Save-RegBackup 'Prueba' $vals
+        if (-not (Restore-RegBackup 'Prueba')) { throw 'No encontro la copia' }
+        $p = Get-ItemProperty $k
+        if ($p.Numero -ne 7 -or $p.Texto -ne 'hola' -or (($p.Bytes) -join ',') -ne '3,0,1') { throw "Valores restaurados: $($p.Numero) / $($p.Texto) / $($p.Bytes -join ',')" }
+        if ((Get-Item $k).GetValueKind('Numero') -ne 'DWord') { throw 'El tipo del valor no se conservo' }
+        if ($null -ne $p.NoExiste) { throw 'Un valor que no existia antes no se borro' }
+        if (Restore-RegBackup 'Prueba') { throw 'La copia no se borro despues de deshacer' }
+    } finally { Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Step 'Aviso de la RAM (XMP, DDR5 y canal simple)' {
+    Import-PKFunction 'Get-RamVerdict'
+    function M($mhz, $type, $gb = 16) { [pscustomobject]@{ ConfiguredClockSpeed = $mhz; SMBIOSMemoryType = $type; Capacity = $gb * 1GB } }
+    $casos = @(
+        @{ N = 'DDR4 3200 x2';           Mods = @((M 3200 26), (M 3200 26)); Lap = $false; Estado = 'ok' }
+        @{ N = 'DDR4 2133 x2 sin XMP';   Mods = @((M 2133 26), (M 2133 26)); Lap = $false; Estado = 'warn' }
+        @{ N = 'DDR5 4800 x2 sin EXPO';  Mods = @((M 4800 34), (M 4800 34)); Lap = $false; Estado = 'warn' }
+        @{ N = 'DDR5 6000 x2';           Mods = @((M 6000 34), (M 6000 34)); Lap = $false; Estado = 'ok' }
+        @{ N = 'DDR5 6000 x1';           Mods = @((M 6000 34 32));           Lap = $false; Estado = 'warn' }
+        @{ N = 'Portatil DDR4 2400 x1';  Mods = @((M 2400 26));              Lap = $true;  Estado = 'ok' }
+        @{ N = 'Tipo desconocido 5600';  Mods = @((M 5600 0), (M 5600 0));   Lap = $false; Estado = 'ok' }
+    )
+    foreach ($c in $casos) {
+        $r = Get-RamVerdict -Modules $c.Mods -IsLaptop $c.Lap
+        if ($r.State -ne $c.Estado) { throw "$($c.N): esperaba '$($c.Estado)' y salio '$($r.State)' ($($r.Hint))" }
+    }
+    $r = Get-RamVerdict -Modules @((M 4800 34), (M 4800 34)) -IsLaptop $false
+    if ($r.Val -ne '32 GB DDR5 a 4800 MHz') { throw "Texto inesperado: $($r.Val)" }
+}
+
+Test-Step 'Lista de arranque (registro, tareas y Store) sin errores' {
+    Import-PKFunction 'Get-StartupEntries'
+    $global:StoreStartupKey = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+    $e = @(Get-StartupEntries)
+    $bad = @($e | Where-Object { $_.Kind -notin 'Run', 'Task', 'Store' -or -not $_.Name -or $null -eq $_.Enabled })
+    if ($bad) { throw "Entradas incompletas: $(($bad | ForEach-Object Name) -join ', ')" }
+    $t = @($e | Where-Object Kind -eq 'Task' | Where-Object { $_.TaskPath -like '\Microsoft\*' })
+    if ($t) { throw 'Incluye tareas de Microsoft' }
+    '(' + (($e | Group-Object Kind | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ') + ')'
 }
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 

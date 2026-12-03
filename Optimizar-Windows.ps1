@@ -30,7 +30,7 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.5.2'
+$AppVersion = '2.6'
 $PerfilesValidos = 'Gaming', 'Privacidad', 'Limpieza', 'Completo'
 if ($Perfil -and ($PerfilesValidos -notcontains $Perfil)) {
     Write-Host "Perfil no valido: '$Perfil'. Usa uno de estos: $($PerfilesValidos -join ', ')" -ForegroundColor Red
@@ -80,6 +80,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $sync = [hashtable]::Synchronized(@{ RestoreOk = $true; Search = New-Object System.Collections.ArrayList; Applied = @{} })
 $sync.Queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+$RegBackupFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PKTools\copia-ajustes.json'
 $logFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("PKTools-log-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $BC = New-Object System.Windows.Media.BrushConverter
 function Get-Brush($hex) { $BC.ConvertFromString($hex) }
@@ -116,6 +117,60 @@ function Remove-Reg {
 function Get-Reg {
     param($path, $name)
     try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null }
+}
+# ---------- Copia de los valores reales antes de cambiarlos ----------
+# Al aplicar un ajuste se guarda como estaba cada valor del registro (o que no existia).
+# Al deshacerlo se vuelve exactamente a eso. Solo se guarda la primera vez: si se aplica
+# dos veces, la copia sigue siendo la de antes de PKTools. Al deshacer se borra.
+function Read-RegBackup {
+    if (-not (Test-Path $RegBackupFile)) { return @{} }
+    try {
+        $o = Get-Content $RegBackupFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $h = @{}; foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value }; return $h
+    } catch { return @{} }
+}
+function Write-RegBackup($h) {
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $RegBackupFile -Parent) | Out-Null
+        [IO.File]::WriteAllText($RegBackupFile, ($h | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+    } catch { Write-Log "   [!!] No se pudo guardar la copia: $($_.Exception.Message)" }
+}
+function Save-RegBackup {
+    param([string]$Id, [object[]]$Values)
+    $all = Read-RegBackup
+    if ($all.ContainsKey($Id)) { return }
+    $snap = @(foreach ($v in $Values) {
+        $e = [ordered]@{ Path = $v.P; Name = $v.N; Exists = $false; Kind = $null; Value = $null }
+        try {
+            $k = Get-Item -LiteralPath $v.P -ErrorAction Stop
+            if ($k.GetValueNames() -contains $v.N) {
+                $e.Exists = $true
+                $e.Kind = "$($k.GetValueKind($v.N))"
+                $e.Value = $k.GetValue($v.N, $null, 'DoNotExpandEnvironmentNames')
+            }
+        } catch {}
+        [pscustomobject]$e
+    })
+    $all[$Id] = $snap
+    Write-RegBackup $all
+}
+# Devuelve $true si habia copia y se ha restaurado
+function Restore-RegBackup {
+    param([string]$Id)
+    $all = Read-RegBackup
+    if (-not $all.ContainsKey($Id)) { return $false }
+    foreach ($e in @($all[$Id])) {
+        if ($e.Exists) {
+            $val = $e.Value
+            if ($e.Kind -eq 'Binary') { $val = [byte[]]@($val) }
+            elseif ($e.Kind -eq 'MultiString') { $val = [string[]]@($val) }
+            Set-Reg $e.Path $e.Name $val $e.Kind
+        } else { Remove-Reg $e.Path $e.Name }
+    }
+    $all.Remove($Id)
+    Write-RegBackup $all
+    Write-Log '   [OK] Vuelto a como estaba antes de PKTools'
+    return $true
 }
 function Test-Laptop {
     [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
@@ -389,6 +444,28 @@ $PKData['prefs'] = @'
       { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "Name": "HwSchMode", "On": 2, "Off": 1 }
     ],
     "Note": "(reinicia el PC para que se aplique)"
+  },
+  {
+    "Id": "LongPaths", "Section": "Programacion", "Icon": "Code", "Explorer": false, "DefaultOn": false,
+    "Title": "Rutas largas", "Description": "Permite rutas de m&#225;s de 260 caracteres. Evita errores con node_modules, Git y Python.",
+    "Registry": [
+      { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem", "Name": "LongPathsEnabled", "On": 1, "Off": 0 }
+    ],
+    "Note": "(en Git activa tambien: git config --global core.longpaths true)"
+  },
+  {
+    "Id": "DevMode", "Section": "Programacion", "Icon": "Code", "Explorer": false, "DefaultOn": false,
+    "Title": "Modo de desarrollador", "Description": "Crear enlaces simb&#243;licos sin ser administrador e instalar apps sin firmar de la Store.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "Name": "AllowDevelopmentWithoutDevLicense", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "FullPath", "Section": "Programacion", "Icon": "Code", "Explorer": true, "DefaultOn": false,
+    "Title": "Ruta completa en el Explorador", "Description": "Muestra la ruta entera de la carpeta en la barra de t&#237;tulo del Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CabinetState", "Name": "FullPath", "On": 1, "Off": 0 }
+    ]
   }
 ]
 '@ | ConvertFrom-Json
@@ -417,7 +494,12 @@ $PKData['startup-hints'] = @'
   { "Match": "GoogleDrive",               "Hint": "Sincroniza Google Drive. Si no lo usas a diario, desact&#237;valo." },
   { "Match": "LGHUB|Razer|iCUE|Corsair",  "Hint": "Software de perif&#233;ricos. Si guardas los perfiles en el rat&#243;n, no hace falta." },
   { "Match": "Gemini|Copilot",            "Hint": "Asistente de IA. Se puede abrir a mano." },
-  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." }
+  { "Match": "Spotify",                   "Hint": "Puedes abrir Spotify a mano." },
+  { "Match": "EADM|EADesktop",            "Hint": "EA app. Puedes abrirla a mano cuando vayas a jugar." },
+  { "Match": "EpicGamesLauncher",         "Hint": "Epic Games. Puedes abrirlo a mano cuando vayas a jugar." },
+  { "Match": "Driver ?Booster|IObit",     "Hint": "Actualizador de drivers: mejor desactivarlo (y desinstalarlo). Los drivers, de la web del fabricante." },
+  { "Match": "WindowsTerminal",           "Hint": "Abre Terminal al iniciar sesi&#243;n. Normalmente no hace falta." },
+  { "Match": "OneDrive Startup Task",     "Hint": "Arranca OneDrive. Si no lo usas, desact&#237;valo." }
 ]
 '@ | ConvertFrom-Json
 $PKData['tweaks'] = @'
@@ -616,6 +698,13 @@ $Tweaks = @(foreach ($d in $PKData['tweaks']) {
     $regs = @($d.Registry | Where-Object { $_ })
     $run  = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Value })
     $undo = @($regs | ForEach-Object { Get-RegWriteCode $_ $_.Original })
+    if ($regs) {
+        # Antes de cambiar nada se guarda como estaba; al deshacer se usa esa copia si existe
+        # y, si no (ajuste aplicado con una version anterior), los valores de fabrica (Original)
+        $snap = ($regs | ForEach-Object { "@{ P = $(ConvertTo-PSLiteral $_.Path); N = $(ConvertTo-PSLiteral $_.Name) }" }) -join ', '
+        $run  = @("Save-RegBackup $(ConvertTo-PSLiteral $d.Id) @($snap)") + $run
+        $undo = @("if (-not (Restore-RegBackup $(ConvertTo-PSLiteral $d.Id))) {") + $undo + @('}')
+    }
     if ($d.Script) { $run += $d.Script } elseif ($regs) { $run += "Write-Log '   [OK] $($d.Name)'" }
     if ($d.UndoScript) { $undo += $d.UndoScript } elseif ($regs) { $undo += "Write-Log '   [OK] $($d.Name) restaurado'" }
     $runCode = $run -join "`n"
@@ -671,7 +760,7 @@ $Prefs = @(foreach ($d in $PKData['prefs']) {
         }) -join ' -and '
     }
     [pscustomobject]@{
-        Id = $d.Id; Icon = $I[$d.Icon]; Explorer = [bool]$d.Explorer; Title = $d.Title; Desc = $d.Description
+        Id = $d.Id; Icon = $I[$d.Icon]; Explorer = [bool]$d.Explorer; Sec = "$($d.Section)"; Title = $d.Title; Desc = $d.Description
         Get = [scriptblock]::Create($getCode); Set = [scriptblock]::Create($setCode)
     }
 })
@@ -690,6 +779,12 @@ $StartupHints = @(foreach ($d in $PKData['startup-hints']) { @{ Rx = $d.Match; H
 #  ARRANQUE (programas que se abren con Windows)
 # ============================================================
 # Los consejos ($StartupHints) vienen de config/startup-hints.json
+# Cada entrada tiene Kind:
+#   Run   -> claves Run del registro y carpeta Inicio (se apaga como en el Administrador de tareas)
+#   Task  -> tareas programadas que se lanzan al iniciar sesion (no las de Microsoft)
+#   Store -> apps de la Microsoft Store con tarea de inicio (Spotify, Teams, Terminal...)
+$StoreStartupKey = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+
 function Get-StartupEntries {
     $list = New-Object System.Collections.ArrayList
     $sources = @(
@@ -704,7 +799,7 @@ function Get-StartupEntries {
         foreach ($prop in ($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' })) {
             $raw = if ($ap) { $ap.($prop.Name) } else { $null }
             $enabled = -not ($raw -and (($raw[0] -band 1) -eq 1))
-            [void]$list.Add([pscustomobject]@{ Name = $prop.Name; Cmd = "$($prop.Value)"; Ap = $s.Ap; Enabled = $enabled })
+            [void]$list.Add([pscustomobject]@{ Kind = 'Run'; Name = $prop.Name; Cmd = "$($prop.Value)"; Ap = $s.Ap; Enabled = $enabled })
         }
     }
     foreach ($f in @(@{ Dir = [Environment]::GetFolderPath('Startup');       Ap = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
@@ -713,14 +808,61 @@ function Get-StartupEntries {
         Get-ChildItem $f.Dir -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' | ForEach-Object {
             $raw = if ($ap) { $ap.($_.Name) } else { $null }
             $enabled = -not ($raw -and (($raw[0] -band 1) -eq 1))
-            [void]$list.Add([pscustomobject]@{ Name = $_.Name; Cmd = $_.FullName; Ap = $f.Ap; Enabled = $enabled })
+            [void]$list.Add([pscustomobject]@{ Kind = 'Run'; Name = $_.Name; Cmd = $_.FullName; Ap = $f.Ap; Enabled = $enabled })
         }
     }
+
+    # Tareas programadas al iniciar sesion (las de \Microsoft\ son de Windows: no se tocan)
+    try {
+        Get-ScheduledTask -ErrorAction Stop | Where-Object {
+            $_.TaskPath -notlike '\Microsoft\*' -and
+            ($_.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
+        } | ForEach-Object {
+            $exe = "$(@($_.Actions)[0].Execute)".Trim('"')
+            $name = $_.TaskName -replace '-S-1-5-[\d-]+$', '' -replace '\{[0-9A-Fa-f-]{36}\}', '' -replace '\s+$', ''
+            [void]$list.Add([pscustomobject]@{ Kind = 'Task'; Name = $name; Cmd = $exe; TaskPath = $_.TaskPath; TaskName = $_.TaskName
+                                               Enabled = ("$($_.State)" -ne 'Disabled') })
+        }
+    } catch {}
+
+    # Apps de la Store. State: 0 apagada, 1 apagada por el usuario, 2 encendida, 3/4 la decide una directiva
+    try {
+        $pkgs = @{}
+        foreach ($p in @(Get-AppxPackage -ErrorAction SilentlyContinue)) { $pkgs[$p.PackageFamilyName] = $p }
+        foreach ($fam in @(Get-ChildItem $StoreStartupKey -ErrorAction Stop)) {
+            foreach ($t in @(Get-ChildItem $fam.PSPath -ErrorAction SilentlyContinue)) {
+                if ($t.GetValueNames() -notcontains 'State') { continue }
+                $state = [int]$t.GetValue('State')
+                if ($state -ge 3) { continue }
+                $pfn = $fam.PSChildName
+                $pkg = $pkgs[$pfn]
+                if (-not $pkg) { continue }
+                $name = $pkg.Name
+                try {
+                    $dn = "$((Get-AppxPackageManifest $pkg -ErrorAction Stop).Package.Properties.DisplayName)"
+                    if ($dn -and $dn -notlike 'ms-resource:*') { $name = $dn }
+                } catch {}
+                [void]$list.Add([pscustomobject]@{ Kind = 'Store'; Name = $name; Cmd = "$($pkg.Name) (Microsoft Store)"; Key = $t.PSPath
+                                                   Enabled = ($state -eq 2) })
+            }
+        }
+    } catch {}
     return $list
 }
 function Set-StartupEntry($entry, [bool]$on) {
-    $b = if ($on) { 2 } else { 3 }
-    Set-Reg $entry.Ap $entry.Name ([byte[]]($b,0,0,0,0,0,0,0,0,0,0,0)) 'Binary'
+    switch ($entry.Kind) {
+        'Task' {
+            try {
+                if ($on) { Enable-ScheduledTask -TaskPath $entry.TaskPath -TaskName $entry.TaskName -ErrorAction Stop | Out-Null }
+                else     { Disable-ScheduledTask -TaskPath $entry.TaskPath -TaskName $entry.TaskName -ErrorAction Stop | Out-Null }
+            } catch { Write-Log "   [!!] No se pudo cambiar la tarea $($entry.TaskName): $($_.Exception.Message)"; return }
+        }
+        'Store' { Set-Reg $entry.Key 'State' $(if ($on) { 2 } else { 1 }) 'DWord' }
+        default {
+            $b = if ($on) { 2 } else { 3 }
+            Set-Reg $entry.Ap $entry.Name ([byte[]]($b,0,0,0,0,0,0,0,0,0,0,0)) 'Binary'
+        }
+    }
     $entry.Enabled = $on
 }
 
@@ -822,6 +964,14 @@ $Tools = @(
     [pscustomobject]@{ Id='DiskClean'; Icon=$I.Trash; Btn='Abrir'; Title='Liberador de espacio'
         Desc='La herramienta de Windows para borrar restos de actualizaciones, miniaturas y la papelera.'
         Run={ Start-Process cleanmgr.exe; Write-Log "   [OK] Liberador de espacio abierto" } }
+    [pscustomobject]@{ Id='DevDrive'; Icon=$I.Code; Btn='Abrir'; Title='Crear una Dev Drive'
+        Desc='Una unidad para tus proyectos de c&#243;digo: git, npm y las compilaciones van m&#225;s r&#225;pido porque el antivirus la revisa en modo ligero. Se crea en Configuraci&#243;n &gt; Discos y vol&#250;menes.'
+        Run={
+            $b = [Environment]::OSVersion.Version.Build
+            if ($b -lt 22621) { Write-Log "   [--] Dev Drive necesita Windows 11 22H2 o posterior (tienes la compilacion $b)"; return }
+            Start-Process 'ms-settings:disksandvolumes'
+            Write-Log "   [OK] Abierto Discos y volumenes: pulsa 'Crear Dev Drive'"
+        } }
     [pscustomobject]@{ Id='ResetNet'; Icon=$I.Globe; Btn='Resetear'; Title='Resetear la red'
         Desc='Si internet va mal o no conecta: reinicia Winsock, TCP/IP y la cach&#233; DNS. Hay que reiniciar el PC despu&#233;s.'
         Run={
@@ -856,16 +1006,40 @@ $Tools = @(
 # ============================================================
 #  EQUIPO (diagnostico, no cambia nada)
 # ============================================================
+# Veredicto de la RAM a partir de los modulos (Win32_PhysicalMemory). No toca el sistema:
+# se puede probar con modulos inventados.
+#   SMBIOSMemoryType: 24 = DDR3, 26 = DDR4, 34 = DDR5 (0 = desconocido: se deduce por la velocidad)
+#   Sin XMP/EXPO la RAM va a la velocidad basica: DDR4 hasta 2666 MHz, DDR5 hasta 4800 MHz
+function Get-RamVerdict {
+    param([object[]]$Modules, [bool]$IsLaptop)
+    $Modules = @($Modules | Where-Object { $_ })
+    $gb  = [int](($Modules | Measure-Object Capacity -Sum).Sum / 1GB)
+    $mhz = [int](($Modules | ForEach-Object { [int]$_.ConfiguredClockSpeed } | Measure-Object -Minimum).Minimum)
+    $type = [int](($Modules | Select-Object -First 1).SMBIOSMemoryType)
+    $gen = switch ($type) { 34 { 'DDR5' } 26 { 'DDR4' } 24 { 'DDR3' } default { if ($mhz -ge 4000) { 'DDR5' } elseif ($mhz -ge 2133) { 'DDR4' } else { '' } } }
+    $base = switch ($gen) { 'DDR5' { 4800 } 'DDR4' { 2666 } default { 0 } }
+    $val = ("$gb GB $gen a $mhz MHz" -replace '\s+', ' ')
+    $notes = @(); $state = 'ok'
+    if ($base -and $mhz -and $mhz -le $base) {
+        if ($IsLaptop) { $notes += 'Velocidad b&#225;sica (en port&#225;tiles no se suele poder cambiar)' }
+        else { $notes += 'Va a velocidad b&#225;sica: activa XMP/EXPO en la BIOS'; $state = 'warn' }
+    } elseif ($base) { $notes += 'Velocidad correcta (XMP/EXPO activo)' }
+    if ($Modules.Count -eq 1) {
+        if ($IsLaptop) { $notes += 'un solo m&#243;dulo (canal simple)' }
+        else { $notes += 'un solo m&#243;dulo: va en canal simple. Con dos iguales rinde bastante m&#225;s'; $state = 'warn' }
+    } elseif ($Modules.Count -ge 2) { $notes += "$($Modules.Count) m&#243;dulos" }
+    if (-not $notes) { $notes = @('Sin datos de velocidad') ; $state = 'info' }
+    $hint = ($notes -join '; ')
+    return @{ Val = $val; Hint = $hint.Substring(0, 1).ToUpper() + $hint.Substring(1); State = $state }
+}
+
 function Get-HwInfo {
     $h = [ordered]@{}
     try { $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
           $h.Cpu = @{ Val = ($cpu.Name.Trim() -replace '\(R\)|\(TM\)|CPU|\s+@.*$', '' -replace '\s+', ' '); Hint = "$($cpu.NumberOfCores) n&#250;cleos / $($cpu.NumberOfLogicalProcessors) hilos"; State = 'info' } } catch {}
     try {
-        $ram = Get-CimInstance Win32_PhysicalMemory
-        $mhz = ($ram | Select-Object -First 1).ConfiguredClockSpeed
-        $gb = [int](($ram | Measure-Object Capacity -Sum).Sum / 1GB)
-        if ($mhz -le 2666) { $h.Ram = @{ Val = "$gb GB a $mhz MHz"; Hint = 'Va a velocidad b&#225;sica: activa XMP/EXPO en la BIOS'; State = 'warn' } }
-        else { $h.Ram = @{ Val = "$gb GB a $mhz MHz"; Hint = 'Velocidad correcta (XMP/EXPO activo)'; State = 'ok' } }
+        $ram = @(Get-CimInstance Win32_PhysicalMemory)
+        $h.Ram = Get-RamVerdict -Modules $ram -IsLaptop (Test-Laptop)
     } catch {}
     try {
         $gpu = Get-CimInstance Win32_VideoController | Where-Object CurrentRefreshRate | Select-Object -First 1
@@ -893,6 +1067,17 @@ function Get-HwInfo {
         $h.Disk = @{ Val = ("{0:N0} GB libres" -f $free); Hint = ("de {0:N0} GB {1}" -f $tot, $kind); State = $st }
     } catch {}
     try {
+        # Discos internos sin ninguna particion: estan conectados pero Windows no los usa
+        $disks = @(Get-Disk -ErrorAction Stop | Where-Object { $_.BusType -notin 'USB', 'SD', 'MMC', 'Virtual', 'File Backed Virtual' })
+        $empty = @($disks | Where-Object { $_.NumberOfPartitions -eq 0 -or $_.PartitionStyle -eq 'RAW' })
+        if ($empty) {
+            $list = ($empty | ForEach-Object { "{0} ({1:N0} GB)" -f $_.FriendlyName.Trim(), ($_.Size / 1GB) }) -join ', '
+            $h.Disks = @{ Val = "$($empty.Count) sin usar"; Hint = "$list sin formato: Administraci&#243;n de discos &gt; clic derecho en No asignado &gt; Nuevo volumen simple"; State = 'warn' }
+        } else {
+            $h.Disks = @{ Val = "$($disks.Count) en uso"; Hint = 'Todos los discos tienen formato'; State = 'ok' }
+        }
+    } catch {}
+    try {
         $plan = (powercfg /getactivescheme) -replace '^.*\(', '' -replace '\)\s*$', ''
         $h.Power = @{ Val = $plan; Hint = $(if (Test-Laptop) { 'Port&#225;til' } else { 'Sobremesa' }); State = 'info' }
     } catch {}
@@ -902,14 +1087,7 @@ function Get-HwInfo {
         else { $h.Restore = @{ Val = "$n puntos"; Hint = 'Puedes volver atr&#225;s si algo falla'; State = 'ok' } }
     } catch {}
     try {
-        $act = New-Object System.Collections.ArrayList
-        foreach ($hive in 'HKCU', 'HKLM') {
-            $p  = Get-ItemProperty "$($hive):\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue
-            $sa = Get-ItemProperty "$($hive):\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" -ErrorAction SilentlyContinue
-            if ($p) { $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object {
-                $off = $sa -and $sa.($_.Name) -and ($sa.($_.Name)[0] % 2 -eq 1)
-                if (-not $off) { [void]$act.Add($_.Name) } } }
-        }
+        $act = @(Get-StartupEntries | Where-Object Enabled | ForEach-Object Name)
         $st = if ($act.Count -gt 6) { 'warn' } else { 'ok' }
         $h.Startup = @{ Val = "$($act.Count) activos"; Hint = (($act | Select-Object -First 6) -join ', '); State = $st; List = $act }
     } catch {}
@@ -1048,7 +1226,8 @@ function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [
 }
 $essCards  = ($Tweaks | Where-Object Sec -eq 'Esenciales' | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
 $advCards  = ($Tweaks | Where-Object Sec -eq 'Avanzados'  | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
-$prefCards = ($Prefs | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
+$prefCards = ($Prefs | Where-Object Sec -ne 'Programacion' | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
+$devCards  = ($Prefs | Where-Object Sec -eq 'Programacion' | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
 $appIdx = 0
 $appSections = ($Apps | Group-Object Cat | ForEach-Object {
     $cards = ($_.Group | ForEach-Object {
@@ -1071,7 +1250,7 @@ $profileCards = ($Profiles | ForEach-Object {
 </Button>
 "@ }) -join ''
 $hwKeys = [ordered]@{ Cpu=@($I.Cpu,'Procesador'); Ram=@($I.Ram,'Memoria RAM'); Gpu=@($I.Monitor,'Tarjeta gr&#225;fica'); Hz=@($I.Monitor,'Monitor')
-                      Bar=@($I.Bolt,'Resizable BAR'); Disk=@($I.Disk,'Disco del sistema'); Power=@($I.Power,'Plan de energ&#237;a')
+                      Bar=@($I.Bolt,'Resizable BAR'); Disk=@($I.Disk,'Disco del sistema'); Disks=@($I.Disk,'Otros discos'); Power=@($I.Power,'Plan de energ&#237;a')
                       Restore=@($I.Restore,'Restauraci&#243;n'); Startup=@($I.Apps,'Arranque'); Os=@($I.Window,'Windows') }
 $hwCards = ($hwKeys.Keys | ForEach-Object {
 @"
@@ -1429,7 +1608,11 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
             <TextBlock Text="Muestran c&#243;mo est&#225; tu Windows ahora mismo y se aplican al instante al pulsarlas." Style="{StaticResource PageSub}"/>
           </StackPanel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$prefCards</UniformGrid>
+            <StackPanel>
+              <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$prefCards</UniformGrid>
+              <TextBlock Text="PARA PROGRAMAR" Style="{StaticResource Section}" Margin="2,14,0,10"/>
+              <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$devCards</UniformGrid>
+            </StackPanel>
           </ScrollViewer>
         </Grid>
 
@@ -1676,6 +1859,7 @@ function Invoke-StartupToggle($chk) {
     $en = $sync.Startup[[int]$chk.Tag]
     $on = [bool]$chk.IsChecked
     Set-StartupEntry $en $on
+    $on = [bool]$en.Enabled; $chk.IsChecked = $on
     $estado = if ($on) { 'ACTIVADO' } else { 'DESACTIVADO' }
     Write-Log ">> Arranque de '$($en.Name)': $estado"
     $chk.Parent.Parent.BorderBrush = if ($on) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' }
@@ -1690,7 +1874,13 @@ function Update-Startup {
         $e = $sync.Startup[$n]
         $hint = ($StartupHints | Where-Object { $e.Name -match $_.Rx -or $e.Cmd -match $_.Rx } | Select-Object -First 1).Hint
         $exe = if ($e.Cmd -match '"([^"]+)"') { $Matches[1] } else { ($e.Cmd -split ' ')[0] }
-        if (-not $hint) { $hint = [System.Security.SecurityElement]::Escape($exe) }
+        if (-not $hint) {
+            $hint = switch ($e.Kind) {
+                'Task'  { 'Tarea programada &#183; ' + [System.Security.SecurityElement]::Escape($exe) }
+                'Store' { 'App de la Microsoft Store' }
+                default { [System.Security.SecurityElement]::Escape($exe) }
+            }
+        }
         $title = [System.Security.SecurityElement]::Escape($e.Name)
         $x = "<Border $ns Style=`"{DynamicResource Card}`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"Auto`"/><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions>" +
              "<Border Style=`"{DynamicResource Bubble}`"><TextBlock Text=`"&#x$($I.Rocket);`" Style=`"{DynamicResource Icon}`"/></Border>" +
@@ -1792,7 +1982,7 @@ function Set-Busy {
 # ---------- Trabajo en segundo plano ----------
 # Las tareas largas se ejecutan en otro hilo (runspace) para que la ventana no se congele.
 # Ese hilo recibe el texto de las funciones y del codigo de cada paso, nunca objetos de este hilo.
-$WorkerFns = 'Write-Log','Set-Reg','Remove-Reg','Get-Reg','Test-Laptop','New-RestorePoint','Remove-Apps'
+$WorkerFns = 'Write-Log','Set-Reg','Remove-Reg','Get-Reg','Test-Laptop','New-RestorePoint','Remove-Apps','Read-RegBackup','Write-RegBackup','Save-RegBackup','Restore-RegBackup'
 $sync.Prelude = "Add-Type -AssemblyName PresentationFramework`nfunction Update-UI {}`n" +
     (($WorkerFns | ForEach-Object { "function $_ {`n" + (Get-Item "function:$_").ScriptBlock.ToString() + "`n}" }) -join "`n")
 
@@ -1807,7 +1997,7 @@ function Start-Work {
     $sync.Window.FindName('progBox').Visibility = 'Visible'
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'; $rs.ThreadOptions = 'ReuseThread'; $rs.Open()
-    foreach ($v in 'sync','logFile','AppName','CDM','ADV','AdsKeys','DrsDir','BackupDir') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly)) }
+    foreach ($v in 'sync','logFile','AppName','CDM','ADV','AdsKeys','DrsDir','BackupDir','RegBackupFile') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly)) }
     $rs.SessionStateProxy.SetVariable('WorkItems', @($Items | ForEach-Object { @{ Name = "$($_.Name)"; Code = "$($_.Code)" } }))
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     [void]$ps.AddScript($sync.Prelude + @'
@@ -1931,7 +2121,7 @@ $W.FindName('btnUndo').Add_Click({
     $sel = @($Tweaks | Where-Object { $sync.Checks[$_.Id].IsChecked -and $_.Id -ne 'RestorePoint' })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('Marca los ajustes que quieres deshacer.', $AppName) | Out-Null; return }
     $rows = @($sel | ForEach-Object { @{ Title = $_.Title; Desc = $_.Desc; Reboot = ($TweakReboot -contains $_.Id); Applied = $false } })
-    if (-not (Show-Summary -Heading "Vas a deshacer $($sel.Count) ajustes" -Rows $rows -Note 'Cada ajuste vuelve a como lo trae Windows de f&#225;brica. Las apps quitadas no vuelven solas: se reinstalan desde Microsoft Store.' -OkText 'Deshacer')) { return }
+    if (-not (Show-Summary -Heading "Vas a deshacer $($sel.Count) ajustes" -Rows $rows -Note 'Cada ajuste vuelve a como estaba antes de aplicarlo con PKTools (o, si se aplic&#243; con una versi&#243;n anterior, a como lo trae Windows). Las apps quitadas no vuelven solas: se reinstalan desde Microsoft Store.' -OkText 'Deshacer')) { return }
     Start-Work -Title "DESHACIENDO $($sel.Count) AJUSTES" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = $_.Undo.ToString() } }) -OnDone {
         Update-Applied
         foreach ($t in $Tweaks) { $sync.Checks[$t.Id].IsChecked = $false }

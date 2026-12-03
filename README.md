@@ -27,6 +27,12 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.6
+- **Deshacer de verdad:** antes de aplicar un ajuste se guarda cómo estaba cada valor (en `Documentos\PKTools\copia-ajustes.json`) y **Deshacer marcados** vuelve exactamente a eso, no a los valores de fábrica
+- **Mi equipo:** el aviso de **XMP/EXPO** ya distingue DDR4 y **DDR5**, avisa si la RAM va en **canal simple** (un solo módulo) y hay una tarjeta nueva, **Otros discos**, que avisa si tienes un disco conectado **sin formato**
+- **Arranque:** ahora también salen las **tareas programadas** que se abren al iniciar sesión y las **apps de la Microsoft Store** (Spotify, Teams, Terminal…), cada una con su interruptor. Consejos nuevos para EA app, Epic y los actualizadores de drivers
+- **Para programar:** interruptores de **rutas largas**, **Modo de desarrollador** y **ruta completa en el Explorador**, y la herramienta **Crear una Dev Drive**
+
 ### Novedades 2.5.2
 - **Importar configuración más seguro:** los programas que no están en la lista de PKTools se ignoran (antes un archivo `.pktools.json` preparado podía ejecutar código)
 - **Modo automático:** `-Config` funciona aunque la ruta tenga espacios, y al pedir administrador se usa la misma versión que abriste

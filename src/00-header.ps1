@@ -30,7 +30,7 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.5.2'
+$AppVersion = '2.6'
 $PerfilesValidos = 'Gaming', 'Privacidad', 'Limpieza', 'Completo'
 if ($Perfil -and ($PerfilesValidos -notcontains $Perfil)) {
     Write-Host "Perfil no valido: '$Perfil'. Usa uno de estos: $($PerfilesValidos -join ', ')" -ForegroundColor Red
@@ -80,6 +80,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $sync = [hashtable]::Synchronized(@{ RestoreOk = $true; Search = New-Object System.Collections.ArrayList; Applied = @{} })
 $sync.Queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+$RegBackupFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PKTools\copia-ajustes.json'
 $logFile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("PKTools-log-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $BC = New-Object System.Windows.Media.BrushConverter
 function Get-Brush($hex) { $BC.ConvertFromString($hex) }
