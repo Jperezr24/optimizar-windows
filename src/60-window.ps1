@@ -34,7 +34,8 @@ function New-Card([string]$name, [string]$icon, [string]$title, [string]$desc, [
 }
 $essCards  = ($Tweaks | Where-Object Sec -eq 'Esenciales' | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
 $advCards  = ($Tweaks | Where-Object Sec -eq 'Avanzados'  | ForEach-Object { New-Card "t_$($_.Id)" $_.Icon $_.Title $_.Desc "chk_$($_.Id)" 'Round' }) -join ''
-$prefCards = ($Prefs | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
+$prefCards = ($Prefs | Where-Object Sec -ne 'Programacion' | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
+$devCards  = ($Prefs | Where-Object Sec -eq 'Programacion' | ForEach-Object { New-Card "p_$($_.Id)" $_.Icon $_.Title $_.Desc "pref_$($_.Id)" 'Switch' }) -join ''
 $appIdx = 0
 $appSections = ($Apps | Group-Object Cat | ForEach-Object {
     $cards = ($_.Group | ForEach-Object {
@@ -57,7 +58,7 @@ $profileCards = ($Profiles | ForEach-Object {
 </Button>
 "@ }) -join ''
 $hwKeys = [ordered]@{ Cpu=@($I.Cpu,'Procesador'); Ram=@($I.Ram,'Memoria RAM'); Gpu=@($I.Monitor,'Tarjeta gr&#225;fica'); Hz=@($I.Monitor,'Monitor')
-                      Bar=@($I.Bolt,'Resizable BAR'); Disk=@($I.Disk,'Disco del sistema'); Power=@($I.Power,'Plan de energ&#237;a')
+                      Bar=@($I.Bolt,'Resizable BAR'); Disk=@($I.Disk,'Disco del sistema'); Disks=@($I.Disk,'Otros discos'); Power=@($I.Power,'Plan de energ&#237;a')
                       Restore=@($I.Restore,'Restauraci&#243;n'); Startup=@($I.Apps,'Arranque'); Os=@($I.Window,'Windows') }
 $hwCards = ($hwKeys.Keys | ForEach-Object {
 @"
@@ -415,7 +416,11 @@ $navItems = (New-Nav 'Home' $I.Home 'Inicio') + (New-Nav 'Tweaks' $I.Tune 'Optim
             <TextBlock Text="Muestran c&#243;mo est&#225; tu Windows ahora mismo y se aplican al instante al pulsarlas." Style="{StaticResource PageSub}"/>
           </StackPanel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$prefCards</UniformGrid>
+            <StackPanel>
+              <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$prefCards</UniformGrid>
+              <TextBlock Text="PARA PROGRAMAR" Style="{StaticResource Section}" Margin="2,14,0,10"/>
+              <UniformGrid Columns="2" VerticalAlignment="Top" Margin="0,0,0,10">$devCards</UniformGrid>
+            </StackPanel>
           </ScrollViewer>
         </Grid>
 

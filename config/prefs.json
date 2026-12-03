@@ -110,5 +110,27 @@
       { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "Name": "HwSchMode", "On": 2, "Off": 1 }
     ],
     "Note": "(reinicia el PC para que se aplique)"
+  },
+  {
+    "Id": "LongPaths", "Section": "Programacion", "Icon": "Code", "Explorer": false, "DefaultOn": false,
+    "Title": "Rutas largas", "Description": "Permite rutas de m&#225;s de 260 caracteres. Evita errores con node_modules, Git y Python.",
+    "Registry": [
+      { "Path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem", "Name": "LongPathsEnabled", "On": 1, "Off": 0 }
+    ],
+    "Note": "(en Git activa tambien: git config --global core.longpaths true)"
+  },
+  {
+    "Id": "DevMode", "Section": "Programacion", "Icon": "Code", "Explorer": false, "DefaultOn": false,
+    "Title": "Modo de desarrollador", "Description": "Crear enlaces simb&#243;licos sin ser administrador e instalar apps sin firmar de la Store.",
+    "Registry": [
+      { "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "Name": "AllowDevelopmentWithoutDevLicense", "On": 1, "Off": 0 }
+    ]
+  },
+  {
+    "Id": "FullPath", "Section": "Programacion", "Icon": "Code", "Explorer": true, "DefaultOn": false,
+    "Title": "Ruta completa en el Explorador", "Description": "Muestra la ruta entera de la carpeta en la barra de t&#237;tulo del Explorador.",
+    "Registry": [
+      { "Path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CabinetState", "Name": "FullPath", "On": 1, "Off": 0 }
+    ]
   }
 ]

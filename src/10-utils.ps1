@@ -28,6 +28,60 @@ function Get-Reg {
     param($path, $name)
     try { (Get-ItemProperty -Path $path -Name $name -ErrorAction Stop).$name } catch { $null }
 }
+# ---------- Copia de los valores reales antes de cambiarlos ----------
+# Al aplicar un ajuste se guarda como estaba cada valor del registro (o que no existia).
+# Al deshacerlo se vuelve exactamente a eso. Solo se guarda la primera vez: si se aplica
+# dos veces, la copia sigue siendo la de antes de PKTools. Al deshacer se borra.
+function Read-RegBackup {
+    if (-not (Test-Path $RegBackupFile)) { return @{} }
+    try {
+        $o = Get-Content $RegBackupFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $h = @{}; foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value }; return $h
+    } catch { return @{} }
+}
+function Write-RegBackup($h) {
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $RegBackupFile -Parent) | Out-Null
+        [IO.File]::WriteAllText($RegBackupFile, ($h | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+    } catch { Write-Log "   [!!] No se pudo guardar la copia: $($_.Exception.Message)" }
+}
+function Save-RegBackup {
+    param([string]$Id, [object[]]$Values)
+    $all = Read-RegBackup
+    if ($all.ContainsKey($Id)) { return }
+    $snap = @(foreach ($v in $Values) {
+        $e = [ordered]@{ Path = $v.P; Name = $v.N; Exists = $false; Kind = $null; Value = $null }
+        try {
+            $k = Get-Item -LiteralPath $v.P -ErrorAction Stop
+            if ($k.GetValueNames() -contains $v.N) {
+                $e.Exists = $true
+                $e.Kind = "$($k.GetValueKind($v.N))"
+                $e.Value = $k.GetValue($v.N, $null, 'DoNotExpandEnvironmentNames')
+            }
+        } catch {}
+        [pscustomobject]$e
+    })
+    $all[$Id] = $snap
+    Write-RegBackup $all
+}
+# Devuelve $true si habia copia y se ha restaurado
+function Restore-RegBackup {
+    param([string]$Id)
+    $all = Read-RegBackup
+    if (-not $all.ContainsKey($Id)) { return $false }
+    foreach ($e in @($all[$Id])) {
+        if ($e.Exists) {
+            $val = $e.Value
+            if ($e.Kind -eq 'Binary') { $val = [byte[]]@($val) }
+            elseif ($e.Kind -eq 'MultiString') { $val = [string[]]@($val) }
+            Set-Reg $e.Path $e.Name $val $e.Kind
+        } else { Remove-Reg $e.Path $e.Name }
+    }
+    $all.Remove($Id)
+    Write-RegBackup $all
+    Write-Log '   [OK] Vuelto a como estaba antes de PKTools'
+    return $true
+}
 function Test-Laptop {
     [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
 }

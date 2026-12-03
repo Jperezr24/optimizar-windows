@@ -58,6 +58,14 @@ $Tools = @(
     [pscustomobject]@{ Id='DiskClean'; Icon=$I.Trash; Btn='Abrir'; Title='Liberador de espacio'
         Desc='La herramienta de Windows para borrar restos de actualizaciones, miniaturas y la papelera.'
         Run={ Start-Process cleanmgr.exe; Write-Log "   [OK] Liberador de espacio abierto" } }
+    [pscustomobject]@{ Id='DevDrive'; Icon=$I.Code; Btn='Abrir'; Title='Crear una Dev Drive'
+        Desc='Una unidad para tus proyectos de c&#243;digo: git, npm y las compilaciones van m&#225;s r&#225;pido porque el antivirus la revisa en modo ligero. Se crea en Configuraci&#243;n &gt; Discos y vol&#250;menes.'
+        Run={
+            $b = [Environment]::OSVersion.Version.Build
+            if ($b -lt 22621) { Write-Log "   [--] Dev Drive necesita Windows 11 22H2 o posterior (tienes la compilacion $b)"; return }
+            Start-Process 'ms-settings:disksandvolumes'
+            Write-Log "   [OK] Abierto Discos y volumenes: pulsa 'Crear Dev Drive'"
+        } }
     [pscustomobject]@{ Id='ResetNet'; Icon=$I.Globe; Btn='Resetear'; Title='Resetear la red'
         Desc='Si internet va mal o no conecta: reinicia Winsock, TCP/IP y la cach&#233; DNS. Hay que reiniciar el PC despu&#233;s.'
         Run={

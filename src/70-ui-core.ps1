@@ -111,6 +111,7 @@ function Invoke-StartupToggle($chk) {
     $en = $sync.Startup[[int]$chk.Tag]
     $on = [bool]$chk.IsChecked
     Set-StartupEntry $en $on
+    $on = [bool]$en.Enabled; $chk.IsChecked = $on
     $estado = if ($on) { 'ACTIVADO' } else { 'DESACTIVADO' }
     Write-Log ">> Arranque de '$($en.Name)': $estado"
     $chk.Parent.Parent.BorderBrush = if ($on) { Get-Brush '#7E3FD0' } else { Get-Brush '#262236' }
@@ -125,7 +126,13 @@ function Update-Startup {
         $e = $sync.Startup[$n]
         $hint = ($StartupHints | Where-Object { $e.Name -match $_.Rx -or $e.Cmd -match $_.Rx } | Select-Object -First 1).Hint
         $exe = if ($e.Cmd -match '"([^"]+)"') { $Matches[1] } else { ($e.Cmd -split ' ')[0] }
-        if (-not $hint) { $hint = [System.Security.SecurityElement]::Escape($exe) }
+        if (-not $hint) {
+            $hint = switch ($e.Kind) {
+                'Task'  { 'Tarea programada &#183; ' + [System.Security.SecurityElement]::Escape($exe) }
+                'Store' { 'App de la Microsoft Store' }
+                default { [System.Security.SecurityElement]::Escape($exe) }
+            }
+        }
         $title = [System.Security.SecurityElement]::Escape($e.Name)
         $x = "<Border $ns Style=`"{DynamicResource Card}`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"Auto`"/><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions>" +
              "<Border Style=`"{DynamicResource Bubble}`"><TextBlock Text=`"&#x$($I.Rocket);`" Style=`"{DynamicResource Icon}`"/></Border>" +
@@ -227,7 +234,7 @@ function Set-Busy {
 # ---------- Trabajo en segundo plano ----------
 # Las tareas largas se ejecutan en otro hilo (runspace) para que la ventana no se congele.
 # Ese hilo recibe el texto de las funciones y del codigo de cada paso, nunca objetos de este hilo.
-$WorkerFns = 'Write-Log','Set-Reg','Remove-Reg','Get-Reg','Test-Laptop','New-RestorePoint','Remove-Apps'
+$WorkerFns = 'Write-Log','Set-Reg','Remove-Reg','Get-Reg','Test-Laptop','New-RestorePoint','Remove-Apps','Read-RegBackup','Write-RegBackup','Save-RegBackup','Restore-RegBackup'
 $sync.Prelude = "Add-Type -AssemblyName PresentationFramework`nfunction Update-UI {}`n" +
     (($WorkerFns | ForEach-Object { "function $_ {`n" + (Get-Item "function:$_").ScriptBlock.ToString() + "`n}" }) -join "`n")
 
@@ -242,7 +249,7 @@ function Start-Work {
     $sync.Window.FindName('progBox').Visibility = 'Visible'
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'; $rs.ThreadOptions = 'ReuseThread'; $rs.Open()
-    foreach ($v in 'sync','logFile','AppName','CDM','ADV','AdsKeys','DrsDir','BackupDir') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly)) }
+    foreach ($v in 'sync','logFile','AppName','CDM','ADV','AdsKeys','DrsDir','BackupDir','RegBackupFile') { $rs.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly)) }
     $rs.SessionStateProxy.SetVariable('WorkItems', @($Items | ForEach-Object { @{ Name = "$($_.Name)"; Code = "$($_.Code)" } }))
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     [void]$ps.AddScript($sync.Prelude + @'
