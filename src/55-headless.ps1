@@ -39,7 +39,7 @@ if ($Perfil -or $Config) {
     }
     if ($plan.Apps.Count -and -not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Log "   [!!] winget no esta disponible: no se instalan programas" }
     elseif ($plan.Apps.Count) {
-        foreach ($a in $plan.Apps) { Write-Log ">> $($a.Name)"; & ([scriptblock]::Create(($WingetTpl -f $a.Id, $a.Name))) }
+        foreach ($a in $plan.Apps) { Write-Log ">> $($a.Name)"; & ([scriptblock]::Create((Get-WingetCode $a.Id $a.Name))) }
     }
     Write-Host ""
     Write-Host "  Terminado." -ForegroundColor Green

@@ -76,9 +76,9 @@ $W.FindName('btnInstall').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { [System.Windows.MessageBox]::Show('winget no esta disponible. Instala "Instalador de aplicacion" desde Microsoft Store.', $AppName) | Out-Null; return }
     $sel = @($Apps | Where-Object { $sync.AppChecks[$_.Key].IsChecked })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun programa.', $AppName) | Out-Null; return }
-    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $([Security.SecurityElement]::Escape($_.Id))"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
     if (-not (Show-Summary -Heading "Vas a instalar $($sel.Count) programas" -Rows $rows -Note 'Se descargan de la fuente oficial de cada programa. Puede tardar unos minutos; puedes seguir usando PKTools mientras tanto.' -OkText 'Instalar')) { return }
-    Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) -OnDone {
+    Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = (Get-WingetCode $_.Id $_.Name) } }) -OnDone {
         foreach ($c in $sync.AppChecks.Values) { $c.IsChecked = $false }
         Write-Log "=== INSTALACION TERMINADA ==="
         Update-AppState
@@ -175,7 +175,7 @@ function Import-PKConfig {
         $estado = if ($plan.Prefs[$k]) { 'activar' } else { 'desactivar' }
         $rows += @{ Title = "Preferencia: $($def.Title)"; Desc = "Se va a $estado al momento."; Reboot = $false; Applied = $false }
     }
-    $rows += @($plan.Apps | ForEach-Object { @{ Title = "Instalar $($_.Name)"; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
+    $rows += @($plan.Apps | ForEach-Object { @{ Title = "Instalar $($_.Name)"; Desc = "winget: $([Security.SecurityElement]::Escape($_.Id))"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
     if (-not (Show-Summary -Heading "Importar: $total cambios" -Rows $rows -Note 'Antes de los ajustes se crea un punto de restauraci&#243;n. Lo que este PC ya tiene no se toca.' -OkText 'Importar')) { return }
     foreach ($k in $plan.Prefs.Keys) {
         $def = $Prefs | Where-Object Id -eq $k
@@ -187,7 +187,7 @@ function Import-PKConfig {
         $items += @{ Name = 'Punto de restauracion'; Code = 'New-RestorePoint' }
         $items += @($plan.Tweaks | ForEach-Object { @{ Name = $_.Name; Code = $_.Run.ToString() } })
     }
-    if ($plan.Apps.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) { $items += @($plan.Apps | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) }
+    if ($plan.Apps.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) { $items += @($plan.Apps | ForEach-Object { @{ Name = $_.Name; Code = (Get-WingetCode $_.Id $_.Name) } }) }
     elseif ($plan.Apps.Count) { Write-Log '   [!!] winget no esta disponible: no se instalan los programas' }
     if (-not $items.Count) { Write-Log '=== IMPORTACION TERMINADA ==='; return }
     $sync.NeedReboot = [bool]($plan.Tweaks | Where-Object { $TweakReboot -contains $_.Id })

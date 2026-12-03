@@ -27,6 +27,10 @@ Pide permisos de administrador solo.
 
 \* En portátiles se saltan automáticamente.
 
+### Novedades 2.5.2
+- **Importar configuración más seguro:** los programas que no están en la lista de PKTools se ignoran (antes un archivo `.pktools.json` preparado podía ejecutar código)
+- **Modo automático:** `-Config` funciona aunque la ruta tenga espacios, y al pedir administrador se usa la misma versión que abriste
+
 ### Novedades 2.5
 - **74 programas** (antes 44): ahora también el navegador **Helium**: Battle.net, Playnite, Heroic, Prism Launcher, Parsec, GPU-Z, CrystalDiskMark, OCCT, FanControl, DDU, GitHub Desktop, Visual Studio, IntelliJ, PyCharm, DBeaver, Bruno, Oh My Posh, Flow Launcher, LocalSend, NanaZip, Ditto, Greenshot, KeePassXC, WizTree, ImageGlass, MPC-HC, Kdenlive, Paint.NET y Blender
 - **Logos oficiales** de cada programa en su tarjeta (y el icono de su categoría si no hay internet)
