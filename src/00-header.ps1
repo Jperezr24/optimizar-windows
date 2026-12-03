@@ -30,7 +30,7 @@ param(
 & {
 
 $AppName    = 'PKTools'
-$AppVersion = '2.5.1'
+$AppVersion = '2.5.2'
 $PerfilesValidos = 'Gaming', 'Privacidad', 'Limpieza', 'Completo'
 if ($Perfil -and ($PerfilesValidos -notcontains $Perfil)) {
     Write-Host "Perfil no valido: '$Perfil'. Usa uno de estos: $($PerfilesValidos -join ', ')" -ForegroundColor Red
