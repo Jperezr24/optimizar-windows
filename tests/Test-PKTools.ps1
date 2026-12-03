@@ -144,6 +144,64 @@ Test-Step 'Modo automatico con una configuracion vacia no cambia nada' {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $copy -Config $empty 2>&1 | Out-String
     if ($out -notmatch 'No se ha cambiado nada') { throw "Respuesta inesperada:`n$out" }
 }
+Test-Step 'Importar un archivo con programas inventados no ejecuta nada' {
+    $marca = Join-Path $tmpDir 'inyectado.txt'
+    $malo = Join-Path $tmpDir 'malo.pktools.json'
+    # En la version 2.5.1 este Id se ejecutaba: acababa dentro de una cadena "..." de la plantilla de winget
+    $trampa = 'x$(Set-Content -LiteralPath "' + $marca + '" si)'
+    @{ Ajustes = @(); Preferencias = @{}; Programas = @($trampa, "y' ; Set-Content -LiteralPath '$marca' si #", 'Programa<Button/>Raro') } | ConvertTo-Json | Set-Content $malo -Encoding ASCII
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $copy -Config $malo 2>&1 | Out-String
+    if (Test-Path $marca) { throw 'Se ejecuto el codigo metido en el archivo' }
+    if ($out -notmatch 'Programa desconocido ignorado') { throw "No aviso de los programas desconocidos:`n$out" }
+    if ($out -notmatch 'No se ha cambiado nada') { throw "Respuesta inesperada:`n$out" }
+}
+
+# Funciones sueltas del archivo compilado, para probarlas sin abrir el programa
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$null)
+function Import-PKFunction([string]$Name) {
+    $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $true)
+    if (-not $f) { throw "No existe la funcion $Name" }
+    . ([scriptblock]::Create($f.Extent.Text.Replace("function $Name", "function global:$Name")))
+}
+
+Test-Step 'Get-WingetCode solo acepta Ids de winget' {
+    Import-PKFunction 'Get-WingetCode'
+    $tpl = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$WingetTpl' }, $true)
+    $global:WingetTpl = & ([scriptblock]::Create($tpl.Right.Extent.Text))
+    $ok = Get-WingetCode 'Valve.Steam' "O'Steam"
+    $e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($ok, [ref]$null, [ref]$e)
+    if ($e.Count) { throw 'El codigo generado para un nombre con comilla no es valido' }
+    foreach ($bad in "x' ; calc ; '", 'a b', '', '<x/>') {
+        $fallo = $false; try { [void](Get-WingetCode $bad 'X') } catch { $fallo = $true }
+        if (-not $fallo) { throw "Acepto el Id no valido: $bad" }
+    }
+}
+
+Test-Step 'Relanzar como administrador pasa bien -Config (espacios y comillas)' {
+    Import-PKFunction 'Get-PKRelaunchArgs'
+    $dir = Join-Path $tmpDir "carpeta con espacios"
+    New-Item -ItemType Directory $dir | Out-Null
+    $eco = Join-Path $dir 'eco.ps1'
+    $res = Join-Path $tmpDir 'eco.txt'
+    "param([string]`$Perfil, [string]`$Config, [switch]`$Reiniciar)`nSet-Content -LiteralPath '$res' (`"`$Perfil|`$Config|`$Reiniciar`")" | Set-Content $eco -Encoding ASCII
+    $cfgPath = Join-Path $dir "mi pc's.pktools.json"
+    $esperado = "Gaming|$cfgPath|True"
+
+    # Desde un archivo local (-File)
+    $a = (Get-PKRelaunchArgs -ScriptPath $eco -Perfil Gaming -Config $cfgPath -Reiniciar $true -TagUrl 'x' -MainUrl 'x') -replace '^-NoExit ', ''
+    Start-Process powershell.exe -ArgumentList $a -Wait -WindowStyle Hidden
+    $r = (Get-Content -LiteralPath $res -Raw).Trim()
+    if ($r -ne $esperado) { throw "Con -File llego: [$r]" }
+    Remove-Item -LiteralPath $res
+
+    # Desde irm (-Command): si la etiqueta no existe, usa la de main
+    $noExiste = ([Uri](Join-Path $tmpDir 'no-existe.ps1')).AbsoluteUri
+    $a = (Get-PKRelaunchArgs -ScriptPath '' -Perfil Gaming -Config $cfgPath -Reiniciar $true -TagUrl $noExiste -MainUrl ([Uri]$eco).AbsoluteUri) -replace '^-NoExit ', ''
+    Start-Process powershell.exe -ArgumentList $a -Wait -WindowStyle Hidden
+    if (-not (Test-Path -LiteralPath $res)) { throw "Con -Command no llego a ejecutarse: $a" }
+    $r = (Get-Content -LiteralPath $res -Raw).Trim()
+    if ($r -ne $esperado) { throw "Con -Command llego: [$r]" }
+}
 Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ''

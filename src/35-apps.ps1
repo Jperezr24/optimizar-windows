@@ -11,6 +11,13 @@ switch ($LASTEXITCODE) {{
     default     {{ Write-Log "   [!!] {1}: winget devolvio $LASTEXITCODE" }}
 }}
 '@
+# Codigo de instalacion de un programa. El Id va dentro de comillas simples en el codigo,
+# asi que solo se aceptan Ids con el formato de winget (letras, numeros, . - _ +).
+function Get-WingetCode {
+    param([string]$Id, [string]$Name)
+    if ($Id -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-_+]*$') { throw "Id de winget no valido: $Id" }
+    return ($WingetTpl -f $Id, $Name.Replace("'", "''"))
+}
 
 # Lee que programas estan instalados y cuales tienen actualizacion (lo ejecuta el hilo de trabajo)
 $AppScanCode = @'

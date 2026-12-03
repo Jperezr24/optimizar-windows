@@ -43,20 +43,33 @@ $LocalScript = $PSCommandPath
 if ($Config) { $Config = [IO.Path]::GetFullPath($Config) }
 
 # ---------- Administrador + Windows PowerShell 5.1 ----------
+# Argumentos para volver a abrir PKTools como administrador.
+#  - Con -File, PowerShell no quita las comillas simples: la ruta va entre comillas dobles.
+#  - Con -Command (irm), la ruta va entre comillas simples, con las ' duplicadas.
+#  - Sin archivo local se descarga la MISMA version (etiqueta vX.Y de $AppVersion);
+#    solo si esa etiqueta no existe se usa la de main.
+function Get-PKRelaunchArgs {
+    param([string]$ScriptPath, [string]$Perfil, [string]$Config, [bool]$Reiniciar, [string]$TagUrl, [string]$MainUrl)
+    $keep = if ($Perfil -or $Config) { '-NoExit ' } else { '' }
+    if ($ScriptPath) {
+        $a = "$keep-NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`""
+        if ($Perfil)    { $a += " -Perfil $Perfil" }
+        if ($Config)    { $a += " -Config `"$Config`"" }
+        if ($Reiniciar) { $a += ' -Reiniciar' }
+        return $a
+    }
+    $cli = ''
+    if ($Perfil)    { $cli += " -Perfil $Perfil" }
+    if ($Config)    { $cli += " -Config '" + $Config.Replace("'", "''") + "'" }
+    if ($Reiniciar) { $cli += ' -Reiniciar' }
+    $get = "`$pk = try { irm '$TagUrl' -ErrorAction Stop } catch { irm '$MainUrl' }"
+    return "$keep-NoProfile -ExecutionPolicy Bypass -Command `"$get; & ([scriptblock]::Create(`$pk))$cli`""
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
-    $cliArgs = ''
-    if ($Perfil)    { $cliArgs += " -Perfil $Perfil" }
-    if ($Config)    { $cliArgs += " -Config '$Config'" }
-    if ($Reiniciar) { $cliArgs += ' -Reiniciar' }
-    $keep = if ($Perfil -or $Config) { '-NoExit ' } else { '' }
-    if ($PSCommandPath) {
-        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"$cliArgs"
-    } elseif ($cliArgs) {
-        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm '$ScriptUrl')))$cliArgs`""
-    } else {
-        $relaunch = "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
-    }
+    $tagUrl = $ScriptUrl -replace '/main/', "/v$AppVersion/"
+    $relaunch = Get-PKRelaunchArgs -ScriptPath $PSCommandPath -Perfil $Perfil -Config $Config -Reiniciar ([bool]$Reiniciar) -TagUrl $tagUrl -MainUrl $ScriptUrl
     Write-Host "Abriendo $AppName como administrador..." -ForegroundColor Magenta
     try { Start-Process powershell.exe -Verb RunAs -ArgumentList $relaunch -ErrorAction Stop }
     catch { Write-Host "Se necesitan permisos de administrador para continuar." -ForegroundColor Red }
@@ -724,6 +737,13 @@ switch ($LASTEXITCODE) {{
     default     {{ Write-Log "   [!!] {1}: winget devolvio $LASTEXITCODE" }}
 }}
 '@
+# Codigo de instalacion de un programa. El Id va dentro de comillas simples en el codigo,
+# asi que solo se aceptan Ids con el formato de winget (letras, numeros, . - _ +).
+function Get-WingetCode {
+    param([string]$Id, [string]$Name)
+    if ($Id -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-_+]*$') { throw "Id de winget no valido: $Id" }
+    return ($WingetTpl -f $Id, $Name.Replace("'", "''"))
+}
 
 # Lee que programas estan instalados y cuales tienen actualizacion (lo ejecuta el hilo de trabajo)
 $AppScanCode = @'
@@ -929,9 +949,15 @@ function Get-ConfigPlan {
             if ($cur -ne [bool]$p.Value) { $pf[$p.Name] = [bool]$p.Value }
         }
     }
+    # Solo programas de la lista de PKTools (config/apps.json). Un archivo .pktools.json puede
+    # venir de otra persona: un Id desconocido se ignora, nunca se convierte en codigo.
     $ap = @($cfg.Programas | Where-Object { $_ } | ForEach-Object {
         $aid = "$_"; $a = $Apps | Where-Object Id -eq $aid
-        if ($a) { $a } else { [pscustomobject]@{ Name = $aid; Id = $aid } }
+        if ($a) { $a }
+        else {
+            $safe = if ($aid.Length -gt 60) { $aid.Substring(0, 60) + '...' } else { $aid }
+            Write-Log ("   [--] Programa desconocido ignorado: {0}" -f ($safe -replace '[^\x20-\x7E]', '?'))
+        }
     })
     return @{ Tweaks = $tw; Prefs = $pf; Apps = $ap }
 }
@@ -977,7 +1003,7 @@ if ($Perfil -or $Config) {
     }
     if ($plan.Apps.Count -and -not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Log "   [!!] winget no esta disponible: no se instalan programas" }
     elseif ($plan.Apps.Count) {
-        foreach ($a in $plan.Apps) { Write-Log ">> $($a.Name)"; & ([scriptblock]::Create(($WingetTpl -f $a.Id, $a.Name))) }
+        foreach ($a in $plan.Apps) { Write-Log ">> $($a.Name)"; & ([scriptblock]::Create((Get-WingetCode $a.Id $a.Name))) }
     }
     Write-Host ""
     Write-Host "  Terminado." -ForegroundColor Green
@@ -1949,9 +1975,9 @@ $W.FindName('btnInstall').Add_Click({
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { [System.Windows.MessageBox]::Show('winget no esta disponible. Instala "Instalador de aplicacion" desde Microsoft Store.', $AppName) | Out-Null; return }
     $sel = @($Apps | Where-Object { $sync.AppChecks[$_.Key].IsChecked })
     if ($sel.Count -eq 0) { [System.Windows.MessageBox]::Show('No has marcado ningun programa.', $AppName) | Out-Null; return }
-    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
+    $rows = @($sel | ForEach-Object { @{ Title = $_.Name; Desc = "winget: $([Security.SecurityElement]::Escape($_.Id))"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
     if (-not (Show-Summary -Heading "Vas a instalar $($sel.Count) programas" -Rows $rows -Note 'Se descargan de la fuente oficial de cada programa. Puede tardar unos minutos; puedes seguir usando PKTools mientras tanto.' -OkText 'Instalar')) { return }
-    Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) -OnDone {
+    Start-Work -Title "INSTALANDO $($sel.Count) PROGRAMAS" -Items @($sel | ForEach-Object { @{ Name = $_.Name; Code = (Get-WingetCode $_.Id $_.Name) } }) -OnDone {
         foreach ($c in $sync.AppChecks.Values) { $c.IsChecked = $false }
         Write-Log "=== INSTALACION TERMINADA ==="
         Update-AppState
@@ -2048,7 +2074,7 @@ function Import-PKConfig {
         $estado = if ($plan.Prefs[$k]) { 'activar' } else { 'desactivar' }
         $rows += @{ Title = "Preferencia: $($def.Title)"; Desc = "Se va a $estado al momento."; Reboot = $false; Applied = $false }
     }
-    $rows += @($plan.Apps | ForEach-Object { @{ Title = "Instalar $($_.Name)"; Desc = "winget: $($_.Id)"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
+    $rows += @($plan.Apps | ForEach-Object { @{ Title = "Instalar $($_.Name)"; Desc = "winget: $([Security.SecurityElement]::Escape($_.Id))"; Reboot = $false; Applied = [bool]$sync.AppState[$_.Id] } })
     if (-not (Show-Summary -Heading "Importar: $total cambios" -Rows $rows -Note 'Antes de los ajustes se crea un punto de restauraci&#243;n. Lo que este PC ya tiene no se toca.' -OkText 'Importar')) { return }
     foreach ($k in $plan.Prefs.Keys) {
         $def = $Prefs | Where-Object Id -eq $k
@@ -2060,7 +2086,7 @@ function Import-PKConfig {
         $items += @{ Name = 'Punto de restauracion'; Code = 'New-RestorePoint' }
         $items += @($plan.Tweaks | ForEach-Object { @{ Name = $_.Name; Code = $_.Run.ToString() } })
     }
-    if ($plan.Apps.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) { $items += @($plan.Apps | ForEach-Object { @{ Name = $_.Name; Code = ($WingetTpl -f $_.Id, $_.Name) } }) }
+    if ($plan.Apps.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) { $items += @($plan.Apps | ForEach-Object { @{ Name = $_.Name; Code = (Get-WingetCode $_.Id $_.Name) } }) }
     elseif ($plan.Apps.Count) { Write-Log '   [!!] winget no esta disponible: no se instalan los programas' }
     if (-not $items.Count) { Write-Log '=== IMPORTACION TERMINADA ==='; return }
     $sync.NeedReboot = [bool]($plan.Tweaks | Where-Object { $TweakReboot -contains $_.Id })

@@ -43,20 +43,33 @@ $LocalScript = $PSCommandPath
 if ($Config) { $Config = [IO.Path]::GetFullPath($Config) }
 
 # ---------- Administrador + Windows PowerShell 5.1 ----------
+# Argumentos para volver a abrir PKTools como administrador.
+#  - Con -File, PowerShell no quita las comillas simples: la ruta va entre comillas dobles.
+#  - Con -Command (irm), la ruta va entre comillas simples, con las ' duplicadas.
+#  - Sin archivo local se descarga la MISMA version (etiqueta vX.Y de $AppVersion);
+#    solo si esa etiqueta no existe se usa la de main.
+function Get-PKRelaunchArgs {
+    param([string]$ScriptPath, [string]$Perfil, [string]$Config, [bool]$Reiniciar, [string]$TagUrl, [string]$MainUrl)
+    $keep = if ($Perfil -or $Config) { '-NoExit ' } else { '' }
+    if ($ScriptPath) {
+        $a = "$keep-NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`""
+        if ($Perfil)    { $a += " -Perfil $Perfil" }
+        if ($Config)    { $a += " -Config `"$Config`"" }
+        if ($Reiniciar) { $a += ' -Reiniciar' }
+        return $a
+    }
+    $cli = ''
+    if ($Perfil)    { $cli += " -Perfil $Perfil" }
+    if ($Config)    { $cli += " -Config '" + $Config.Replace("'", "''") + "'" }
+    if ($Reiniciar) { $cli += ' -Reiniciar' }
+    $get = "`$pk = try { irm '$TagUrl' -ErrorAction Stop } catch { irm '$MainUrl' }"
+    return "$keep-NoProfile -ExecutionPolicy Bypass -Command `"$get; & ([scriptblock]::Create(`$pk))$cli`""
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -or $PSVersionTable.PSEdition -eq 'Core') {
-    $cliArgs = ''
-    if ($Perfil)    { $cliArgs += " -Perfil $Perfil" }
-    if ($Config)    { $cliArgs += " -Config '$Config'" }
-    if ($Reiniciar) { $cliArgs += ' -Reiniciar' }
-    $keep = if ($Perfil -or $Config) { '-NoExit ' } else { '' }
-    if ($PSCommandPath) {
-        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"$cliArgs"
-    } elseif ($cliArgs) {
-        $relaunch = "$keep-NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm '$ScriptUrl')))$cliArgs`""
-    } else {
-        $relaunch = "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
-    }
+    $tagUrl = $ScriptUrl -replace '/main/', "/v$AppVersion/"
+    $relaunch = Get-PKRelaunchArgs -ScriptPath $PSCommandPath -Perfil $Perfil -Config $Config -Reiniciar ([bool]$Reiniciar) -TagUrl $tagUrl -MainUrl $ScriptUrl
     Write-Host "Abriendo $AppName como administrador..." -ForegroundColor Magenta
     try { Start-Process powershell.exe -Verb RunAs -ArgumentList $relaunch -ErrorAction Stop }
     catch { Write-Host "Se necesitan permisos de administrador para continuar." -ForegroundColor Red }

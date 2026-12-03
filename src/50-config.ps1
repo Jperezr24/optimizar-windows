@@ -16,9 +16,15 @@ function Get-ConfigPlan {
             if ($cur -ne [bool]$p.Value) { $pf[$p.Name] = [bool]$p.Value }
         }
     }
+    # Solo programas de la lista de PKTools (config/apps.json). Un archivo .pktools.json puede
+    # venir de otra persona: un Id desconocido se ignora, nunca se convierte en codigo.
     $ap = @($cfg.Programas | Where-Object { $_ } | ForEach-Object {
         $aid = "$_"; $a = $Apps | Where-Object Id -eq $aid
-        if ($a) { $a } else { [pscustomobject]@{ Name = $aid; Id = $aid } }
+        if ($a) { $a }
+        else {
+            $safe = if ($aid.Length -gt 60) { $aid.Substring(0, 60) + '...' } else { $aid }
+            Write-Log ("   [--] Programa desconocido ignorado: {0}" -f ($safe -replace '[^\x20-\x7E]', '?'))
+        }
     })
     return @{ Tweaks = $tw; Prefs = $pf; Apps = $ap }
 }
